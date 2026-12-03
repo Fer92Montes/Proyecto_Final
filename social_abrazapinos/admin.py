@@ -2,7 +2,7 @@
 
 from django.contrib import admin
 
-from .models import Post, Profile
+from .models import Post, Profile, notificar_publicacion_eliminada
 
 
 @admin.action(description='Bloquear/ocultar publicaciones seleccionadas')
@@ -25,6 +25,18 @@ class PostAdmin(admin.ModelAdmin):
     list_filter = ('is_hidden', 'visibility', 'created_at')
     search_fields = ('title', 'content', 'author__username')
     actions = (ocultar_publicaciones, mostrar_publicaciones)
+
+    def delete_model(self, request, obj):
+        """Avisa al autor al borrar una publicación desde su ficha administrativa."""
+        notificar_publicacion_eliminada(obj, request.user)
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        """Avisa a cada autor antes de borrar publicaciones seleccionadas en lote."""
+        publicaciones = list(queryset.select_related('author'))
+        for publicacion in publicaciones:
+            notificar_publicacion_eliminada(publicacion, request.user)
+        super().delete_queryset(request, queryset)
 
 
 @admin.register(Profile)

@@ -167,6 +167,7 @@
             </div>
             <div class="header-actions">
                 <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
+                {% include 'social_abrazapinos/notification_bell.html' %}
                 <!-- Volver al feed principal de la red social. -->
                 <a class="btn" href="{% url 'social_home' %}">Volver a la social</a>
                 {% if user.is_authenticated and user != profile_user %}

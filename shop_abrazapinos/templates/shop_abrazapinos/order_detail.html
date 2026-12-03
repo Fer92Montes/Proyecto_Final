@@ -18,9 +18,14 @@
 </head>
 <body>
     <main>
-        <!-- La vista devuelve 404 para pedidos ajenos; los datos personales no se cargan por ID sin comprobar propietario. -->
+        <!-- La vista solo permite al propietario o al personal con permiso de lectura consultar la entrega. -->
         <section>
-            <a href="{% url 'profile' %}">Volver al perfil</a>
+            {% include 'social_abrazapinos/notification_bell.html' %}
+            {% if perms.shop_abrazapinos.view_pedido %}
+                <a href="{% url 'gestion_pedidos' %}">Volver a gestión de pedidos</a>
+            {% else %}
+                <a href="{% url 'profile' %}">Volver al perfil</a>
+            {% endif %}
             <h1>Pedido #{{ pedido.pk }}</h1>
             <p><strong>Estado:</strong> {{ pedido.get_estado_display }}</p>
             <p><strong>Fecha:</strong> {{ pedido.creado_en|date:"d/m/Y H:i" }}</p>

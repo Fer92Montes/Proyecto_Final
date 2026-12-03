@@ -25,6 +25,7 @@
                 <p class="muted">Todos tus pedidos, incluidos los pendientes y cancelados.</p>
             </div>
             <div class="actions">
+                {% include 'social_abrazapinos/notification_bell.html' %}
                 <a href="{% url 'profile' %}">Volver al perfil</a>
                 <a href="{% url 'shop_home' %}">Seguir comprando</a>
             </div>

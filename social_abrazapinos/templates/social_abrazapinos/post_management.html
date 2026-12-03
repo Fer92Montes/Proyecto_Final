@@ -22,7 +22,10 @@
         <!-- La vista restringe el listado al personal con permiso de moderación o borrado. -->
         <header>
             <div><h1>Moderar publicaciones</h1><p class="muted">Oculta temporalmente contenido o elimínalo de forma permanente.</p></div>
-            <a href="{% url 'social_home' %}">Volver a Social</a>
+            <div class="actions">
+                {% include 'social_abrazapinos/notification_bell.html' %}
+                <a href="{% url 'administracion' %}">Volver a Administración</a>
+            </div>
         </header>
         {% if messages %}
             <div class="messages" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>

@@ -266,6 +266,8 @@
             margin-top: 10px;
         }
 
+        .stock--empty { color: #a83232; font-weight: bold; }
+
         /* El filtro usa GET para que la búsqueda se pueda compartir y sobreviva a la paginación. */
         .catalog-search { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin: 28px 0; }
         .catalog-search label { display: grid; gap: 7px; flex: 1 1 280px; font-weight: bold; }
@@ -291,14 +293,15 @@
                 <a href="/shop/">Compraventa</a>
                 <!-- El contador y desplegable se reutilizan en las páginas de catálogo y detalle. -->
                 {% include 'shop_abrazapinos/cart_dropdown.html' %}
+                {% include 'social_abrazapinos/notification_bell.html' %}
                 <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
                 {% if user.is_authenticated %}
                     <span>Hola, {{ user.username }}</span>
                     <a href="{% url 'profile' %}">Mi perfil</a>
                     <!-- El acceso lleva al listado separado de pedidos; cada registro abre su detalle completo. -->
                     <a href="{% url 'historial_compras' %}">Mi historial de compras</a>
-                    {% if perms.shop_abrazapinos.add_producto or perms.shop_abrazapinos.change_producto or perms.shop_abrazapinos.delete_producto %}
-                        <a href="{% url 'gestion_productos' %}">Gestionar productos</a>
+                    {% if perms.social_abrazapinos.change_post or perms.social_abrazapinos.delete_post or perms.shop_abrazapinos.add_producto or perms.shop_abrazapinos.change_producto or perms.shop_abrazapinos.delete_producto or perms.shop_abrazapinos.view_pedido %}
+                        <a href="{% url 'administracion' %}">Administración</a>
                     {% endif %}
                     <a href="{% url 'logout' %}">Cerrar sesión</a>
                 {% else %}
@@ -324,9 +327,6 @@
             {% if user.is_authenticated %}
                 <!-- Acceso directo desde la portada del catálogo al historial privado del comprador. -->
                 <p><a href="{% url 'historial_compras' %}">Consultar mi historial de compras</a></p>
-            {% endif %}
-            {% if perms.shop_abrazapinos.add_producto or perms.shop_abrazapinos.change_producto or perms.shop_abrazapinos.delete_producto %}
-                <p><a href="{% url 'gestion_productos' %}">Gestionar el catálogo de productos</a></p>
             {% endif %}
         </section>
 
@@ -356,7 +356,11 @@
                         <h3>{{ product.name }}</h3>
                         <p>{{ product.description|truncatewords:20 }}</p>
                         <div class="price">{{ product.price|stringformat:".2f" }} €</div>
-                        <div class="stock">Stock disponible: {{ product.stock }}</div>
+                        {% if product.stock > 0 %}
+                            <div class="stock">Stock disponible: {{ product.stock }}</div>
+                        {% else %}
+                            <div class="stock stock--empty" role="status">Agotado</div>
+                        {% endif %}
                         <div style="margin-top: 16px;">
                             <a href="{% url 'detalle_producto' product.pk %}" style="display: inline-block; text-decoration:none; background: var(--primary); color: white; border-radius: 10px; padding: 10px 14px; font-weight: bold;">Ver detalle</a>
                         </div>

@@ -23,7 +23,8 @@
         <header>
             <div><h1>Gestionar productos</h1><p class="muted">Administra precios, existencias, descripciones e imágenes.</p></div>
             <div class="actions">
-                <a href="{% url 'shop_home' %}">Volver a la tienda</a>
+                {% include 'social_abrazapinos/notification_bell.html' %}
+                <a href="{% url 'administracion' %}">Volver a Administración</a>
                 {% if can_add_product %}<a href="{% url 'crear_producto' %}">Añadir producto</a>{% endif %}
             </div>
         </header>

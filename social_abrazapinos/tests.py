@@ -11,7 +11,7 @@ from PIL import Image
 
 from shop_abrazapinos.models import LineaPedido, Pedido, Producto
 
-from .models import Friendship, Post, Profile
+from .models import Friendship, LikePublicacion, Notificacion, Post, Profile
 
 
 class PruebasAppSocial(TestCase):
@@ -88,6 +88,85 @@ class PruebasAppSocial(TestCase):
         self.assertEqual(response_feed.context['result_count'], 0)
         self.assertEqual(response_detalle.status_code, 404)
 
+    def test_like_notifica_al_autor_y_bandeja_marca_como_leido(self):
+        """Un like nuevo avisa al autor, puede retirarse y la bandeja limpia el contador."""
+        publicacion = Post.objects.create(
+            author=self.friend,
+            title='Ruta con likes',
+            content='Una ruta pública.',
+            visibility='public',
+        )
+        self.client.force_login(self.user)
+        url_like = reverse('alternar_like_publicacion', args=[publicacion.pk])
+
+        respuesta = self.client.post(url_like, {'next': reverse('social_home')})
+
+        self.assertRedirects(respuesta, reverse('social_home'))
+        self.assertTrue(
+            LikePublicacion.objects.filter(publicacion=publicacion, usuario=self.user).exists()
+        )
+        aviso = Notificacion.objects.get(destinatario=self.friend, tipo='like')
+        self.assertEqual(aviso.actor, self.user)
+        self.assertIn(publicacion.title, aviso.mensaje)
+
+        self.client.force_login(self.friend)
+        respuesta_feed = self.client.get(reverse('social_home'))
+        self.assertEqual(respuesta_feed.context['notificaciones_no_leidas'], 1)
+        self.assertContains(respuesta_feed, '1 sin leer')
+        respuesta_bandeja = self.client.get(reverse('notificaciones'))
+        self.assertContains(respuesta_bandeja, aviso.mensaje)
+        self.assertEqual(respuesta_bandeja.context['notificaciones_no_leidas'], 0)
+        aviso.refresh_from_db()
+        self.assertTrue(aviso.leida)
+
+        self.client.force_login(self.user)
+        self.client.post(url_like, {'next': reverse('social_home')})
+        self.assertFalse(
+            LikePublicacion.objects.filter(publicacion=publicacion, usuario=self.user).exists()
+        )
+        self.assertEqual(Notificacion.objects.filter(destinatario=self.friend).count(), 1)
+
+    def test_no_se_puede_dar_like_a_publicaciones_que_no_son_visibles(self):
+        """El endpoint aplica privacidad y moderación también a peticiones POST directas."""
+        publicacion = Post.objects.create(
+            author=self.friend,
+            title='Publicación privada',
+            content='Solo amigos.',
+            visibility='private',
+        )
+        self.client.force_login(self.user)
+
+        respuesta = self.client.post(
+            reverse('alternar_like_publicacion', args=[publicacion.pk]),
+        )
+
+        self.assertEqual(respuesta.status_code, 404)
+        self.assertFalse(LikePublicacion.objects.filter(publicacion=publicacion).exists())
+        self.assertFalse(Notificacion.objects.exists())
+
+    def test_borrado_por_moderacion_notifica_al_autor(self):
+        """La moderación informa al autor y no depende de que el post aún exista."""
+        publicacion = Post.objects.create(
+            author=self.user,
+            title='Publicación retirada',
+            content='La publicación será moderada.',
+        )
+        administrador = User.objects.create_superuser(
+            username='admin_borrado',
+            email='admin-borrado@example.com',
+            password='ClaveSegura123!',
+        )
+        self.client.force_login(administrador)
+
+        respuesta = self.client.post(
+            reverse('eliminar_publicacion_admin', args=[publicacion.pk]),
+        )
+
+        self.assertRedirects(respuesta, reverse('gestion_publicaciones'))
+        self.assertFalse(Post.objects.filter(pk=publicacion.pk).exists())
+        aviso = Notificacion.objects.get(destinatario=self.user, tipo='publicacion_borrada')
+        self.assertIn(publicacion.title, aviso.mensaje)
+
     def test_administrador_puede_ocultar_y_restaurar_publicaciones(self):
         """Las acciones del panel bloquean y vuelven a mostrar publicaciones."""
         administrador = User.objects.create_superuser(
@@ -112,6 +191,7 @@ class PruebasAppSocial(TestCase):
         publicacion.refresh_from_db()
         self.assertEqual(respuesta_ocultar.status_code, 302)
         self.assertTrue(publicacion.is_hidden)
+        self.assertFalse(Notificacion.objects.filter(destinatario=self.user).exists())
 
         respuesta_mostrar = self.client.post(url_admin, {
             'action': 'mostrar_publicaciones',
@@ -121,16 +201,17 @@ class PruebasAppSocial(TestCase):
         publicacion.refresh_from_db()
         self.assertEqual(respuesta_mostrar.status_code, 302)
         self.assertFalse(publicacion.is_hidden)
+        self.assertFalse(Notificacion.objects.filter(destinatario=self.user).exists())
 
     def test_pantalla_de_moderacion_solo_aparece_y_abre_con_permiso(self):
-        """La gestión social está enlazada en el feed y bloqueada sin permisos."""
+        """La moderación se centraliza en Administración y exige permisos."""
         respuesta_anonima = self.client.get(reverse('gestion_publicaciones'))
         self.assertEqual(respuesta_anonima.status_code, 302)
 
         self.client.force_login(self.user)
         respuesta_sin_permiso = self.client.get(reverse('gestion_publicaciones'))
         self.assertEqual(respuesta_sin_permiso.status_code, 403)
-        self.assertNotContains(self.client.get(reverse('social_home')), 'Moderar publicaciones')
+        self.assertNotContains(self.client.get(reverse('social_home')), 'Administración')
 
         administrador = User.objects.create_superuser(
             username='admin_moderacion',
@@ -140,7 +221,11 @@ class PruebasAppSocial(TestCase):
         self.client.force_login(administrador)
         respuesta_autorizada = self.client.get(reverse('gestion_publicaciones'))
         self.assertEqual(respuesta_autorizada.status_code, 200)
-        self.assertContains(self.client.get(reverse('social_home')), 'Moderar publicaciones')
+        respuesta_inicio = self.client.get(reverse('social_home'))
+        self.assertContains(respuesta_inicio, 'Administración')
+        self.assertContains(respuesta_inicio, reverse('administracion'))
+        respuesta_panel = self.client.get(reverse('administracion'))
+        self.assertContains(respuesta_panel, 'Gestionar publicaciones')
 
     def test_feed_social_pagina_seis_publicaciones_y_conserva_busqueda(self):
         """Comprueba seis publicaciones por página y retención de q entre páginas."""

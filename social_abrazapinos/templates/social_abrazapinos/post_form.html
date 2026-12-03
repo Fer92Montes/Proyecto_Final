@@ -137,6 +137,7 @@
     <!-- Este formulario reutiliza el mismo template para crear o editar una publicación según si existe un pk. -->
     <div class="container">
         <button class="theme-toggle theme-toggle--offset" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
+        {% include 'social_abrazapinos/notification_bell.html' %}
         {% if form.instance.pk %}
             <h1>Editar publicación</h1>
             <!-- En edición se ofrece contexto visual de la imagen guardada; el campo permite reemplazarla o quitarla. -->

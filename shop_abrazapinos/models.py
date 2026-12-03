@@ -2,6 +2,8 @@
 
 from django.conf import settings
 from django.db import models
+from django.db.models.signals import post_save, pre_save
+from django.dispatch import receiver
 
 
 class Producto(models.Model):
@@ -113,6 +115,38 @@ class LineaPedido(models.Model):
 
     def __str__(self):
         return f'{self.cantidad} × {self.nombre_producto}'
+
+
+@receiver(pre_save, sender=Pedido)
+def recordar_estado_anterior_pedido(sender, instance, **kwargs):
+    """Captura el estado persistido para detectar actualizaciones posteriores."""
+    if instance.pk:
+        instance._estado_anterior = (
+            Pedido.objects.filter(pk=instance.pk).values_list('estado', flat=True).first()
+        )
+    else:
+        instance._estado_anterior = None
+
+
+@receiver(post_save, sender=Pedido)
+def notificar_cambio_estado_pedido(sender, instance, created, **kwargs):
+    """Crea un aviso privado cada vez que cambia el estado de un pedido existente."""
+    estado_anterior = getattr(instance, '_estado_anterior', None)
+    if created or not estado_anterior or estado_anterior == instance.estado:
+        return
+
+    from django.urls import reverse
+    from social_abrazapinos.models import Notificacion
+
+    Notificacion.objects.create(
+        destinatario=instance.usuario,
+        tipo='pedido',
+        mensaje=(
+            f'El pedido #{instance.pk} se ha actualizado: '
+            f'{instance.get_estado_display()}.'
+        ),
+        url=reverse('detalle_pedido', args=[instance.pk]),
+    )
 
 
 Product = Producto

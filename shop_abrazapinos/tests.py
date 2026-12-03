@@ -4,11 +4,13 @@ import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
+
+from social_abrazapinos.models import Notificacion
 
 from .models import LineaPedido, Pedido, Producto
 
@@ -48,6 +50,51 @@ class PruebasCarrito(TestCase):
 
 		self.assertRedirects(respuesta, reverse('shop_home'))
 		self.assertEqual(self.client.session.get('carrito', {}), {})
+
+	def test_producto_sin_stock_aparece_agotado_y_no_se_puede_comprar(self):
+		"""El catálogo y la ficha marcan agotado y el servidor rechaza la compra."""
+		self.producto.stock = 0
+		self.producto.save(update_fields=['stock'])
+
+		for url in (
+			reverse('shop_home'),
+			reverse('detalle_producto', args=[self.producto.pk]),
+		):
+			respuesta = self.client.get(url)
+			self.assertContains(respuesta, 'Agotado')
+			self.assertContains(respuesta, 'class="add-to-cart" type="submit" disabled')
+			self.assertContains(respuesta, 'name="quantity" value="1" min="1" max="0" aria-label="Cantidad" required disabled')
+
+		respuesta_add = self.client.post(
+			reverse('cart_add', args=[self.producto.pk]),
+			{'quantity': '1'},
+		)
+		self.assertRedirects(respuesta_add, reverse('shop_home'))
+		self.assertEqual(self.client.session.get('carrito', {}), {})
+
+		comprador = User.objects.create_user(username='carrito_agotado', password='ClaveSegura123!')
+		self.client.force_login(comprador)
+		self.producto.stock = 1
+		self.producto.save(update_fields=['stock'])
+		self.client.post(
+			reverse('cart_add', args=[self.producto.pk]),
+			{'quantity': '1'},
+		)
+		self.producto.stock = 0
+		self.producto.save(update_fields=['stock'])
+		respuesta_carrito_autenticado = self.client.get(reverse('ver_carrito'))
+		self.assertTrue(respuesta_carrito_autenticado.wsgi_request.user.is_authenticated)
+		self.assertEqual(respuesta_carrito_autenticado.context['cart_count'], 0)
+		self.assertContains(respuesta_carrito_autenticado, 'Tu carrito está vacío')
+		aviso = Notificacion.objects.get(
+			destinatario=comprador,
+			tipo='producto_agotado',
+		)
+		self.assertIn(self.producto.name, aviso.mensaje)
+		self.assertEqual(
+			Notificacion.objects.filter(destinatario=comprador, tipo='producto_agotado').count(),
+			1,
+		)
 
 	def test_producto_con_talla_exige_talla_y_controla_stock_entre_tallas(self):
 		"""Cada talla forma su línea de carrito y comparte el stock del producto."""
@@ -169,6 +216,149 @@ class PruebasCarrito(TestCase):
 		self.assertEqual(respuesta.status_code, 302)
 		self.assertIn('/social/login/', respuesta.headers.get('Location', ''))
 
+	def test_cambio_de_estado_del_pedido_crea_una_notificacion(self):
+		"""El usuario recibe un aviso solo cuando cambia el estado de su pedido."""
+		comprador = User.objects.create_user(
+			username='comprador_estado',
+			password='ClaveSegura123!',
+		)
+		pedido = Pedido.objects.create(
+			usuario=comprador,
+			destinatario='Cliente de prueba',
+			direccion='Calle Principal 1',
+			ciudad='Baza',
+			provincia='Granada',
+			codigo_postal='18800',
+			pais='España',
+			metodo_pago='stripe',
+			total=Decimal('24.50'),
+			estado='pendiente',
+		)
+		self.assertFalse(Notificacion.objects.filter(destinatario=comprador).exists())
+
+		pedido.estado = 'enviado'
+		pedido.save(update_fields=['estado'])
+		pedido.save(update_fields=['estado'])
+
+		aviso = Notificacion.objects.get(destinatario=comprador, tipo='pedido')
+		self.assertIn('Enviado', aviso.mensaje)
+		self.assertEqual(aviso.url, reverse('detalle_pedido', args=[pedido.pk]))
+		self.assertEqual(Notificacion.objects.filter(destinatario=comprador).count(), 1)
+
+	def test_gestion_de_pedidos_filtra_por_usuario_producto_y_estado(self):
+		"""El permiso de lectura permite buscar pedidos globales con filtros combinables."""
+		comprador = User.objects.create_user(
+			username='ana_compradora',
+			email='ana@example.com',
+			password='ClaveSegura123!',
+		)
+		otro_comprador = User.objects.create_user(
+			username='otro_comprador',
+			email='otro@example.com',
+			password='ClaveSegura123!',
+		)
+		pedido = Pedido.objects.create(
+			usuario=comprador,
+			destinatario='Ana Ejemplo',
+			direccion='Calle Principal 1',
+			ciudad='Baza',
+			provincia='Granada',
+			codigo_postal='18800',
+			pais='España',
+			metodo_pago='stripe',
+			total=Decimal('49.00'),
+			estado='pagado',
+		)
+		LineaPedido.objects.create(
+			pedido=pedido,
+			producto=self.producto,
+			nombre_producto='Bastones de montaña',
+			precio_unitario=Decimal('24.50'),
+			cantidad=2,
+		)
+		otro_pedido = Pedido.objects.create(
+			usuario=otro_comprador,
+			destinatario='Otra persona',
+			direccion='Calle Secundaria 2',
+			ciudad='Baza',
+			provincia='Granada',
+			codigo_postal='18800',
+			pais='España',
+			metodo_pago='stripe',
+			total=Decimal('24.50'),
+			estado='cancelado',
+		)
+		LineaPedido.objects.create(
+			pedido=otro_pedido,
+			producto=self.producto,
+			nombre_producto='Bastones de montaña',
+			precio_unitario=Decimal('24.50'),
+			cantidad=1,
+		)
+		administrador = User.objects.create_user(
+			username='gestor_pedidos',
+			password='ClaveSegura123!',
+		)
+		permiso_lectura = Permission.objects.get(
+			content_type__app_label='shop_abrazapinos',
+			codename='view_pedido',
+		)
+		administrador.user_permissions.add(permiso_lectura)
+		self.client.force_login(administrador)
+
+		respuesta = self.client.get(
+			reverse('gestion_pedidos'),
+			{'usuario': 'ana@', 'producto': 'montaña', 'estado': 'pagado'},
+		)
+
+		self.assertEqual(respuesta.status_code, 200)
+		self.assertContains(respuesta, f'Pedido #{pedido.pk}')
+		self.assertNotContains(respuesta, f'Pedido #{otro_pedido.pk}')
+		self.assertContains(respuesta, 'Bastones de montaña')
+		self.assertContains(respuesta, reverse('detalle_pedido', args=[pedido.pk]))
+
+	def test_acceso_a_gestion_y_detalle_de_pedidos_respeta_permisos(self):
+		"""Solo el dueño o un usuario con view_pedido puede consultar un pedido."""
+		comprador = User.objects.create_user(username='dueno_pedido', password='ClaveSegura123!')
+		pedido = Pedido.objects.create(
+			usuario=comprador,
+			destinatario='Destinatario privado',
+			direccion='Calle Privada 5',
+			ciudad='Baza',
+			provincia='Granada',
+			codigo_postal='18800',
+			pais='España',
+			metodo_pago='stripe',
+			total=Decimal('24.50'),
+		)
+		usuario_sin_permiso = User.objects.create_user(
+			username='sin_permiso_pedido',
+			password='ClaveSegura123!',
+		)
+		self.client.force_login(usuario_sin_permiso)
+		self.assertEqual(self.client.get(reverse('gestion_pedidos')).status_code, 403)
+		self.assertEqual(
+			self.client.get(reverse('detalle_pedido', args=[pedido.pk])).status_code,
+			404,
+		)
+
+		self.client.force_login(comprador)
+		self.assertEqual(
+			self.client.get(reverse('detalle_pedido', args=[pedido.pk])).status_code,
+			200,
+		)
+
+		gestor = User.objects.create_user(username='gestor_con_permiso', password='ClaveSegura123!')
+		permiso_lectura = Permission.objects.get(
+			content_type__app_label='shop_abrazapinos',
+			codename='view_pedido',
+		)
+		gestor.user_permissions.add(permiso_lectura)
+		self.client.force_login(gestor)
+		respuesta = self.client.get(reverse('detalle_pedido', args=[pedido.pk]))
+		self.assertEqual(respuesta.status_code, 200)
+		self.assertContains(respuesta, 'Destinatario privado')
+
 	def test_catalogo_busca_por_nombre_y_descripcion(self):
 		"""Busca texto en ambos campos y devuelve el filtro para conservarlo en la vista."""
 		otro_producto = Producto.objects.create(
@@ -251,8 +441,8 @@ class PruebasCarrito(TestCase):
 			self.assertFalse(Producto.objects.filter(pk=producto.pk).exists())
 
 	def test_gestion_de_productos_desde_la_tienda_requiere_permisos(self):
-		"""Enlace y pantalla de gestión solo se ofrecen a cuentas autorizadas."""
-		self.assertNotContains(self.client.get(reverse('shop_home')), 'Gestionar el catálogo')
+		"""El acceso se centraliza en Administración y la gestión mantiene permisos."""
+		self.assertNotContains(self.client.get(reverse('shop_home')), 'Administración')
 		respuesta_sin_sesion = self.client.get(reverse('gestion_productos'))
 		self.assertEqual(respuesta_sin_sesion.status_code, 302)
 
@@ -268,7 +458,10 @@ class PruebasCarrito(TestCase):
 		self.client.force_login(administrador)
 		respuesta_autorizada = self.client.get(reverse('gestion_productos'))
 		self.assertEqual(respuesta_autorizada.status_code, 200)
-		self.assertContains(self.client.get(reverse('shop_home')), 'Gestionar el catálogo')
+		respuesta_inicio = self.client.get(reverse('shop_home'))
+		self.assertContains(respuesta_inicio, 'Administración')
+		self.assertNotContains(respuesta_inicio, 'Gestionar el catálogo')
+		self.assertContains(self.client.get(reverse('administracion')), 'Gestionar productos')
 		self.assertContains(respuesta_autorizada, 'Añadir producto')
 
 		respuesta_crear = self.client.post(reverse('crear_producto'), {
@@ -300,6 +493,30 @@ class PruebasCarrito(TestCase):
 		)
 		self.assertEqual(respuesta_eliminar.status_code, 302)
 		self.assertFalse(Producto.objects.filter(pk=producto.pk).exists())
+
+	def test_panel_administracion_muestra_solo_las_secciones_autorizadas(self):
+		"""Un permiso limitado permite entrar y solo muestra el módulo autorizado."""
+		respuesta_anonima = self.client.get(reverse('administracion'))
+		self.assertEqual(respuesta_anonima.status_code, 302)
+
+		usuario = User.objects.create_user(username='editor_catalogo', password='ClaveSegura123!')
+		self.client.force_login(usuario)
+		self.assertEqual(self.client.get(reverse('administracion')).status_code, 403)
+
+		permiso = Permission.objects.get(
+			content_type__app_label='shop_abrazapinos',
+			codename='change_producto',
+		)
+		usuario.user_permissions.add(permiso)
+
+		respuesta = self.client.get(reverse('administracion'))
+
+		self.assertEqual(respuesta.status_code, 200)
+		self.assertContains(respuesta, 'Gestionar productos')
+		self.assertNotContains(respuesta, 'Gestionar pedidos')
+		self.assertNotContains(respuesta, 'Gestionar publicaciones')
+		self.assertContains(self.client.get(reverse('shop_home')), 'Administración')
+		self.assertNotContains(self.client.get(reverse('social_home')), 'Gestionar publicaciones')
 
 	def test_catalogo_pagina_seis_productos_y_conserva_busqueda(self):
 		"""Verifica tamaño de página y que el enlace anterior conserva el filtro activo."""

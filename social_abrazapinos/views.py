@@ -7,13 +7,14 @@ from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.contrib.auth.models import User
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import BooleanField, Count, Exists, OuterRef, Q, Value
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import TemplateView
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from .forms import (
     FormularioCambioContrasena,
@@ -21,7 +22,13 @@ from .forms import (
     FormularioPublicacion,
 )
 from .mixins import MixinContextoPerfil, MixinRequiereAutenticacion
-from .models import Friendship, Post
+from .models import (
+    Friendship,
+    LikePublicacion,
+    Notificacion,
+    Post,
+    notificar_publicacion_eliminada,
+)
 from .services import ServicioSocial
 
 
@@ -51,6 +58,20 @@ class VistaInicioSocial(TemplateView):
         contexto = super().get_context_data(**kwargs)
         consulta = self.request.GET.get('q', '').strip()
         publicaciones = ServicioSocial.obtener_publicaciones_visibles(self.request.user)
+        publicaciones = publicaciones.annotate(likes_count=Count('likes', distinct=True))
+        if self.request.user.is_authenticated:
+            publicaciones = publicaciones.annotate(
+                user_has_liked=Exists(
+                    LikePublicacion.objects.filter(
+                        publicacion_id=OuterRef('pk'),
+                        usuario=self.request.user,
+                    )
+                )
+            )
+        else:
+            publicaciones = publicaciones.annotate(
+                user_has_liked=Value(False, output_field=BooleanField())
+            )
         if consulta:
             # La búsqueda se aplica después de permisos, limitando resultados a posts visibles.
             publicaciones = publicaciones.filter(
@@ -134,6 +155,7 @@ def eliminar_publicacion_admin(request, pk):
     imagen asociada para no dejar archivos huérfanos.
     """
     publicacion = get_object_or_404(Post, pk=pk)
+    notificar_publicacion_eliminada(publicacion, request.user)
     publicacion.delete()
     messages.success(request, 'La publicación se ha eliminado.')
     return redirect('gestion_publicaciones')
@@ -239,12 +261,71 @@ class VistaDetallePublicacion(View):
         """Carga la publicación y valida si el usuario actual puede verla."""
         # Antes de renderizar la vista de detalle, se comprueba la visibilidad de la
         # publicación para evitar que un usuario vea contenido que no debería.
-        publicacion = get_object_or_404(Post, pk=pk)
+        publicacion = get_object_or_404(
+            Post.objects.annotate(likes_count=Count('likes', distinct=True)),
+            pk=pk,
+        )
 
         if not publicacion.is_visible_to(request.user if request.user.is_authenticated else None):
             raise Http404('La publicación no está disponible para ti.')
 
+        publicacion.user_has_liked = (
+            request.user.is_authenticated
+            and LikePublicacion.objects.filter(
+                publicacion=publicacion,
+                usuario=request.user,
+            ).exists()
+        )
         return render(request, self.template_name, {'post': publicacion})
+
+
+@login_required(login_url='login')
+@require_POST
+def alternar_like_publicacion(request, pk):
+    """Añade o retira un like y avisa al autor solo al recibir un like nuevo."""
+    publicacion = get_object_or_404(Post, pk=pk)
+    if not publicacion.is_visible_to(request.user):
+        raise Http404('La publicación no está disponible para ti.')
+
+    like, creado = LikePublicacion.objects.get_or_create(
+        publicacion=publicacion,
+        usuario=request.user,
+    )
+    if creado:
+        if publicacion.author_id != request.user.pk:
+            Notificacion.objects.create(
+                destinatario=publicacion.author,
+                actor=request.user,
+                tipo='like',
+                mensaje=f'{request.user.username} indicó que le gusta «{publicacion.title}».',
+                url=reverse('detalle_publicacion', args=[publicacion.pk]),
+            )
+        messages.success(request, 'Has indicado que te gusta esta publicación.')
+    else:
+        like.delete()
+        messages.info(request, 'Has retirado tu like de esta publicación.')
+
+    destino = request.POST.get('next', '')
+    if not url_has_allowed_host_and_scheme(
+        destino,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        destino = reverse('detalle_publicacion', args=[publicacion.pk])
+    return redirect(destino)
+
+
+@login_required(login_url='login')
+@require_GET
+def bandeja_notificaciones(request):
+    """Muestra el historial privado y marca como leídos los avisos al abrirlo."""
+    notificaciones = Notificacion.objects.filter(destinatario=request.user).select_related('actor')
+    notificaciones.filter(leida=False).update(leida=True)
+    return render(
+        request,
+        'social_abrazapinos/notifications.html',
+        {'notificaciones': notificaciones},
+    )
 
 
 class VistaEditarPublicacion(MixinRequiereAutenticacion, View):

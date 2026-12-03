@@ -203,6 +203,7 @@
                 <a href="{% url 'edit_profile' %}">Editar perfil</a>
                 <a href="{% url 'mis_publicaciones' %}">Mis publicaciones</a>
                 <a href="{% url 'shop_home' %}">Tienda</a>
+                {% include 'social_abrazapinos/notification_bell.html' %}
                 <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
             </div>
         </div>

@@ -11,7 +11,7 @@ from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.files.storage import default_storage
 from django.db.models import ProtectedError
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.db import transaction
 from django.core.paginator import Paginator
 from django.db.models import Q
@@ -60,6 +60,50 @@ class VistaGestionProductos(LoginRequiredMixin, UserPassesTestMixin, TemplateVie
             'can_add_product': self.request.user.has_perm(PERMISO_PRODUCTO_ADD),
             'can_change_product': self.request.user.has_perm(PERMISO_PRODUCTO_CHANGE),
             'can_delete_product': self.request.user.has_perm(PERMISO_PRODUCTO_DELETE),
+        })
+        return contexto
+
+
+class VistaGestionPedidos(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
+    """Permite consultar y filtrar pedidos a usuarios con permiso de lectura."""
+
+    template_name = 'shop_abrazapinos/order_management.html'
+    login_url = 'login'
+
+    def test_func(self):
+        """Restringe el listado global de pedidos al permiso view_pedido."""
+        return self.request.user.has_perm('shop_abrazapinos.view_pedido')
+
+    def get_context_data(self, **kwargs):
+        """Filtra pedidos por cliente, producto o estado y prepara paginación."""
+        contexto = super().get_context_data(**kwargs)
+        busqueda_usuario = self.request.GET.get('usuario', '').strip()
+        busqueda_producto = self.request.GET.get('producto', '').strip()
+        estado = self.request.GET.get('estado', '').strip()
+
+        pedidos = Pedido.objects.select_related('usuario').prefetch_related('lineas')
+        if busqueda_usuario:
+            pedidos = pedidos.filter(
+                Q(usuario__username__icontains=busqueda_usuario)
+                | Q(usuario__email__icontains=busqueda_usuario)
+                | Q(destinatario__icontains=busqueda_usuario)
+            )
+        if busqueda_producto:
+            pedidos = pedidos.filter(
+                Q(lineas__nombre_producto__icontains=busqueda_producto)
+                | Q(lineas__producto__name__icontains=busqueda_producto)
+            ).distinct()
+        if estado in dict(Pedido.ESTADOS):
+            pedidos = pedidos.filter(estado=estado)
+
+        contexto.update({
+            'page_obj': Paginator(pedidos.order_by('-creado_en'), 25).get_page(
+                self.request.GET.get('page')
+            ),
+            'search_user': busqueda_usuario,
+            'search_product': busqueda_producto,
+            'selected_status': estado,
+            'statuses': Pedido.ESTADOS,
         })
         return contexto
 
@@ -172,6 +216,7 @@ def obtener_resumen_carrito(request):
     carrito_normalizado = {}
     lineas = []
     stock_restante = {producto_id: producto.stock for producto_id, producto in productos.items()}
+    productos_avisados = set()
 
     for producto_id, talla, cantidad in lineas_sesion:
         producto = productos.get(producto_id)
@@ -181,6 +226,20 @@ def obtener_resumen_carrito(request):
             continue
         if not producto.requires_size and talla:
             continue
+        if (
+            producto.stock == 0
+            and producto_id not in productos_avisados
+            and request.user.is_authenticated
+        ):
+            from social_abrazapinos.models import Notificacion
+
+            Notificacion.objects.create(
+                destinatario=request.user,
+                tipo='producto_agotado',
+                mensaje=f'«{producto.name}» de tu carrito se ha quedado sin stock.',
+                url=reverse('shop_home'),
+            )
+            productos_avisados.add(producto_id)
         # Si el stock bajó desde que se añadió el artículo, el resumen nunca promete más.
         cantidad = min(cantidad, stock_restante[producto_id])
         if cantidad <= 0:
@@ -671,12 +730,15 @@ def pedido_confirmado(request, pk):
 @require_GET
 @login_required(login_url='login')
 def detalle_pedido(request, pk):
-    """Muestra líneas, importes y entrega solo al usuario propietario del pedido."""
+    """Muestra el detalle al propietario o a usuarios con permiso de lectura."""
     pedido = get_object_or_404(
-        Pedido.objects.prefetch_related('lineas'),
+        Pedido.objects.select_related('usuario').prefetch_related('lineas'),
         pk=pk,
-        usuario=request.user,
     )
+    if pedido.usuario_id != request.user.pk and not request.user.has_perm(
+        'shop_abrazapinos.view_pedido'
+    ):
+        raise Http404
     return render(request, 'shop_abrazapinos/order_detail.html', {'pedido': pedido})
 
 

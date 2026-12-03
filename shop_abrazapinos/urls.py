@@ -13,6 +13,8 @@ urlpatterns = [
     path('gestion/productos/nuevo/', views.crear_producto, name='crear_producto'),
     path('gestion/productos/<int:pk>/editar/', views.editar_producto, name='editar_producto'),
     path('gestion/productos/<int:pk>/eliminar/', views.eliminar_producto, name='eliminar_producto'),
+    # Consulta global de pedidos con filtros, protegida por el permiso view_pedido.
+    path('gestion/pedidos/', views.VistaGestionPedidos.as_view(), name='gestion_pedidos'),
     path('carrito/', views.ver_carrito, name='ver_carrito'),
     path('carrito/anadir/<int:pk>/', views.anadir_al_carrito, name='cart_add'),
     # Actualiza la cantidad de una línea; enviar cero elimina el producto de la sesión.

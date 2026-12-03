@@ -16,6 +16,9 @@ urlpatterns = [
     path('profile/edit/', views.VistaEditarPerfil.as_view(), name='edit_profile'),
     # Historial privado de posts propios, incluidas publicaciones ocultas por moderación.
     path('profile/posts/', views.VistaMisPublicaciones.as_view(), name='mis_publicaciones'),
+    # Bandeja privada de notificaciones y endpoint POST para alternar likes.
+    path('notificaciones/', views.bandeja_notificaciones, name='notificaciones'),
+    path('posts/<int:pk>/like/', views.alternar_like_publicacion, name='alternar_like_publicacion'),
     path('profile/<str:username>/add_friend/', views.VistaAgregarAmigo.as_view(), name='add_friend'),
     path('profile/<str:username>/', views.VistaPerfilAjeno.as_view(), name='user_profile'),
     path('posts/new/', views.VistaCrearPublicacion.as_view(), name='create_post'),

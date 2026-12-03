@@ -126,6 +126,74 @@ class Post(models.Model):
         return self.title
 
 
+class LikePublicacion(models.Model):
+    """Registra un like único de un usuario a una publicación."""
+
+    publicacion = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='likes')
+    usuario = models.ForeignKey(User, on_delete=models.CASCADE, related_name='likes_publicaciones')
+    creado_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-creado_en']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['publicacion', 'usuario'],
+                name='unique_like_por_usuario_y_publicacion',
+            ),
+        ]
+
+
+class Notificacion(models.Model):
+    """Aviso privado y persistente para el usuario destinatario."""
+
+    TIPOS = [
+        ('like', 'Like en publicación'),
+        ('pedido', 'Actualización de pedido'),
+        ('publicacion_borrada', 'Publicación eliminada'),
+        ('producto_agotado', 'Producto agotado'),
+    ]
+
+    destinatario = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='notificaciones',
+    )
+    actor = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='notificaciones_generadas',
+    )
+    tipo = models.CharField(max_length=32, choices=TIPOS)
+    mensaje = models.CharField(max_length=255)
+    url = models.CharField(max_length=500, blank=True)
+    leida = models.BooleanField(default=False)
+    creada_en = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-creada_en']
+
+    def __str__(self):
+        return self.mensaje
+
+
+def notificar_publicacion_eliminada(publicacion, actor=None):
+    """Notifica al autor cuando un moderador elimina definitivamente su post."""
+    if actor is not None and actor.pk == publicacion.author_id:
+        return None
+
+    from django.urls import reverse
+
+    return Notificacion.objects.create(
+        destinatario=publicacion.author,
+        actor=actor,
+        tipo='publicacion_borrada',
+        mensaje=f'Tu publicación «{publicacion.title}» ha sido eliminada por moderación.',
+        url=reverse('social_home'),
+    )
+
+
 @receiver(pre_save, sender=Post)
 def recordar_imagen_anterior_publicacion(sender, instance, **kwargs):
     """Recuerda el archivo previo durante el guardado para evitar huérfanos.

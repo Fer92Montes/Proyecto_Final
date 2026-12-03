@@ -310,10 +310,11 @@
                 {% if user.is_authenticated %}
                     <span class="welcome">Hola, {{ user.username }}</span>
                     <a href="{% url 'profile' %}">Mi perfil</a>
+                    {% include 'social_abrazapinos/notification_bell.html' %}
                     <!-- El historial personal solo se enlaza para una sesión autenticada. -->
                     <a href="{% url 'mis_publicaciones' %}">Mis publicaciones</a>
-                    {% if perms.social_abrazapinos.change_post or perms.social_abrazapinos.delete_post %}
-                        <a href="{% url 'gestion_publicaciones' %}">Gestionar publicaciones</a>
+                    {% if perms.social_abrazapinos.change_post or perms.social_abrazapinos.delete_post or perms.shop_abrazapinos.add_producto or perms.shop_abrazapinos.change_producto or perms.shop_abrazapinos.delete_producto or perms.shop_abrazapinos.view_pedido %}
+                        <a href="{% url 'administracion' %}">Administración</a>
                     {% endif %}
                     <a href="{% url 'logout' %}">Cerrar sesión</a>
                 {% else %}
@@ -329,11 +330,6 @@
         <section class="hero">
             <h1>Bienvenido a la parte social</h1>
             <p>Comparte historias, rutas, momentos y novedades con la comunidad de Abrazapinos.</p>
-            {% if perms.social_abrazapinos.change_post or perms.social_abrazapinos.delete_post %}
-                <div class="actions">
-                    <a href="{% url 'gestion_publicaciones' %}">Moderar publicaciones</a>
-                </div>
-            {% endif %}
             {% if user.is_authenticated %}
                 <div class="actions">
                     <a href="{% url 'create_post' %}">Crear publicación</a>
@@ -380,6 +376,17 @@
                         <p>{{ post.content|truncatewords:18 }}</p>
                         <div class="actions">
                             <a href="{% url 'detalle_publicacion' post.pk %}">Ver publicación</a>
+                            {% if user.is_authenticated %}
+                                <form method="post" action="{% url 'alternar_like_publicacion' post.pk %}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                                    <button type="submit" style="border:0;border-radius:8px;padding:10px 14px;background:var(--primary);color:white;font:inherit;font-weight:bold;cursor:pointer;">
+                                        {% if post.user_has_liked %}♥ Te gusta{% else %}♡ Me gusta{% endif %} · {{ post.likes_count }}
+                                    </button>
+                                </form>
+                            {% else %}
+                                <span aria-label="Likes">{{ post.likes_count }} ♥</span>
+                            {% endif %}
                         </div>
                     </article>
                 {% empty %}

@@ -217,6 +217,10 @@
                 <nav class="nav" aria-label="Navegación principal">
                     <a href="/social/">Ir a Social</a>
                     <a href="/shop/">Ir a la Tienda</a>
+                    {% include 'social_abrazapinos/notification_bell.html' %}
+                    {% if perms.social_abrazapinos.change_post or perms.social_abrazapinos.delete_post or perms.shop_abrazapinos.add_producto or perms.shop_abrazapinos.change_producto or perms.shop_abrazapinos.delete_producto or perms.shop_abrazapinos.view_pedido %}
+                        <a href="{% url 'administracion' %}">Administración</a>
+                    {% endif %}
                 </nav>
             </header>
 

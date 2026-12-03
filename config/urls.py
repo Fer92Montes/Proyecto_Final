@@ -6,6 +6,8 @@ from django.conf.urls.static import static
 from django.shortcuts import render
 from django.urls import include, path
 
+from .views import VistaAdministracion
+
 
 def landing_page(request):
     """Renderiza la portada principal del club con acceso directo a social y tienda."""
@@ -15,6 +17,8 @@ def landing_page(request):
 urlpatterns = [
     # Portada principal del club con enlaces directos a social y compraventa.
     path('', landing_page, name='home'),
+    # Panel central cuyos módulos se muestran según los permisos de cada usuario.
+    path('administracion/', VistaAdministracion.as_view(), name='administracion'),
     # Ruta del panel de administración de Django.
     path('admin/', admin.site.urls),
     # Incluye todas las rutas de la parte social de la web.

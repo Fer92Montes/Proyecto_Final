@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Notificaciones | Abrazapinos</title>
+    <style>
+        body { margin: 0; background: #edf5f0; color: #17362b; font: 16px Arial, sans-serif; }
+        main { max-width: 850px; margin: 36px auto; padding: 0 18px; }
+        header, article { background: white; border: 1px solid #dfeae3; border-radius: 14px; padding: 20px; margin-bottom: 14px; }
+        header, .notification-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+        h1, h2 { margin-top: 0; }
+        .muted { color: #5d756b; }
+        .unread { border-left: 5px solid #1d5b3d; }
+        a { display: inline-block; border-radius: 8px; padding: 10px 14px; background: #1d5b3d; color: white; font-weight: bold; text-decoration: none; }
+    </style>
+</head>
+<body>
+    <main>
+        <!-- La vista limita la bandeja al usuario autenticado y marca sus avisos leídos al abrirla. -->
+        <header>
+            <div>
+                <h1>Notificaciones</h1>
+                <p class="muted">Avisos sobre likes, pedidos, publicaciones y productos de tu carrito.</p>
+            </div>
+            <div>
+                {% include 'social_abrazapinos/notification_bell.html' %}
+                <a href="{% url 'social_home' %}">Volver a Social</a>
+            </div>
+        </header>
+        {% for notificacion in notificaciones %}
+            <article {% if notificacion.leida %}class="read"{% else %}class="unread"{% endif %}>
+                <div class="notification-heading">
+                    <strong>{{ notificacion.get_tipo_display }}</strong>
+                    <span class="muted">{{ notificacion.creada_en|date:"d/m/Y H:i" }}</span>
+                </div>
+                <p>{{ notificacion.mensaje }}</p>
+                {% if notificacion.actor %}
+                    <p class="muted">Usuario: {{ notificacion.actor.username }}</p>
+                {% endif %}
+                {% if notificacion.url %}<a href="{{ notificacion.url }}">Ver información</a>{% endif %}
+            </article>
+        {% empty %}
+            <article><p>No tienes notificaciones todavía.</p></article>
+        {% endfor %}
+    </main>
+</body>
+</html>

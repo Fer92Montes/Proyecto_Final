@@ -147,6 +147,7 @@
             <div class="nav-links">
                 <a href="{% url 'shop_home' %}">Seguir comprando</a>
                 <a href="/social/">Social</a>
+                {% include 'social_abrazapinos/notification_bell.html' %}
                 {% if user.is_authenticated %}<a href="{% url 'logout' %}">Cerrar sesión</a>{% endif %}
             </div>
         </nav>

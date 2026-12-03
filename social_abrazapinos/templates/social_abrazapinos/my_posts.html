@@ -24,6 +24,7 @@
         <header>
             <div><h1>Mis publicaciones</h1><p class="muted">Tu historial personal de publicaciones.</p></div>
             <div class="actions">
+                {% include 'social_abrazapinos/notification_bell.html' %}
                 <a href="{% url 'profile' %}">Volver al perfil</a>
                 <a href="{% url 'create_post' %}">Crear publicación</a>
             </div>

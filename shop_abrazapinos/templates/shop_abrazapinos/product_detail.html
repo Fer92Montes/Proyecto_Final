@@ -170,6 +170,8 @@
             margin-bottom: 18px;
         }
 
+        .stock--empty { background: #fae7e7; color: #a83232; }
+
         .description {
             line-height: 1.8;
             font-size: 1.08rem;
@@ -223,6 +225,7 @@
                 <a href="{% url 'shop_home' %}">Tienda</a>
                 <!-- Incluye el mismo resumen de compra que aparece en el catálogo. -->
                 {% include 'shop_abrazapinos/cart_dropdown.html' %}
+                {% include 'social_abrazapinos/notification_bell.html' %}
                 {% if user.is_authenticated %}<a href="{% url 'logout' %}">Cerrar sesión</a>{% endif %}
                 <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
             </div>
@@ -242,7 +245,11 @@
                 <img src="{{ product.image.url }}" alt="{{ product.name }}" style="display:block; width:100%; max-height:420px; object-fit:contain; border-radius:12px; margin-bottom:20px;">
             {% endif %}
             <h1>{{ product.name }}</h1>
-            <div class="stock">Stock disponible: {{ product.stock }}</div>
+            {% if product.stock > 0 %}
+                <div class="stock">Stock disponible: {{ product.stock }}</div>
+            {% else %}
+                <div class="stock stock--empty" role="status">Agotado</div>
+            {% endif %}
             <div class="price">{{ product.price|stringformat:".2f" }} €</div>
             <div class="description">{{ product.description }}</div>
             <div class="actions">
