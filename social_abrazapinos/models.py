@@ -126,11 +126,11 @@ class Post(models.Model):
         return self.title
 
 
-class LikePublicacion(models.Model):
-    """Registra un like único de un usuario a una publicación."""
+class MeGustaPublicacion(models.Model):
+    """Registra una reacción única de «me gusta» por usuario y publicación."""
 
-    publicacion = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='likes')
-    usuario = models.ForeignKey(User, on_delete=models.CASCADE, related_name='likes_publicaciones')
+    publicacion = models.ForeignKey(Post, on_delete=models.CASCADE, related_name='me_gusta')
+    usuario = models.ForeignKey(User, on_delete=models.CASCADE, related_name='me_gusta_publicaciones')
     creado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -138,7 +138,7 @@ class LikePublicacion(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=['publicacion', 'usuario'],
-                name='unique_like_por_usuario_y_publicacion',
+                name='unique_me_gusta_por_usuario_y_publicacion',
             ),
         ]
 
@@ -147,7 +147,8 @@ class Notificacion(models.Model):
     """Aviso privado y persistente para el usuario destinatario."""
 
     TIPOS = [
-        ('like', 'Like en publicación'),
+        # El valor persistido se conserva por compatibilidad; la etiqueta visible está en español.
+        ('like', 'Me gusta en publicación'),
         ('pedido', 'Actualización de pedido'),
         ('publicacion_borrada', 'Publicación eliminada'),
         ('producto_agotado', 'Producto agotado'),

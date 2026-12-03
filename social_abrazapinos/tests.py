@@ -2,16 +2,17 @@
 
 from io import BytesIO
 import tempfile
+from unittest.mock import patch
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
 from shop_abrazapinos.models import LineaPedido, Pedido, Producto
 
-from .models import Friendship, LikePublicacion, Notificacion, Post, Profile
+from .models import Friendship, MeGustaPublicacion, Notificacion, Post, Profile
 
 
 class PruebasAppSocial(TestCase):
@@ -88,22 +89,22 @@ class PruebasAppSocial(TestCase):
         self.assertEqual(response_feed.context['result_count'], 0)
         self.assertEqual(response_detalle.status_code, 404)
 
-    def test_like_notifica_al_autor_y_bandeja_marca_como_leido(self):
-        """Un like nuevo avisa al autor, puede retirarse y la bandeja limpia el contador."""
+    def test_me_gusta_notifica_al_autor_y_bandeja_marca_como_leido(self):
+        """Una reacción nueva avisa al autor, puede retirarse y la bandeja limpia el contador."""
         publicacion = Post.objects.create(
             author=self.friend,
-            title='Ruta con likes',
+            title='Ruta con reacciones',
             content='Una ruta pública.',
             visibility='public',
         )
         self.client.force_login(self.user)
-        url_like = reverse('alternar_like_publicacion', args=[publicacion.pk])
+        url_reaccion = reverse('alternar_me_gusta_publicacion', args=[publicacion.pk])
 
-        respuesta = self.client.post(url_like, {'next': reverse('social_home')})
+        respuesta = self.client.post(url_reaccion, {'next': reverse('social_home')})
 
         self.assertRedirects(respuesta, reverse('social_home'))
         self.assertTrue(
-            LikePublicacion.objects.filter(publicacion=publicacion, usuario=self.user).exists()
+            MeGustaPublicacion.objects.filter(publicacion=publicacion, usuario=self.user).exists()
         )
         aviso = Notificacion.objects.get(destinatario=self.friend, tipo='like')
         self.assertEqual(aviso.actor, self.user)
@@ -120,13 +121,13 @@ class PruebasAppSocial(TestCase):
         self.assertTrue(aviso.leida)
 
         self.client.force_login(self.user)
-        self.client.post(url_like, {'next': reverse('social_home')})
+        self.client.post(url_reaccion, {'next': reverse('social_home')})
         self.assertFalse(
-            LikePublicacion.objects.filter(publicacion=publicacion, usuario=self.user).exists()
+            MeGustaPublicacion.objects.filter(publicacion=publicacion, usuario=self.user).exists()
         )
         self.assertEqual(Notificacion.objects.filter(destinatario=self.friend).count(), 1)
 
-    def test_no_se_puede_dar_like_a_publicaciones_que_no_son_visibles(self):
+    def test_no_se_puede_reaccionar_a_publicaciones_que_no_son_visibles(self):
         """El endpoint aplica privacidad y moderación también a peticiones POST directas."""
         publicacion = Post.objects.create(
             author=self.friend,
@@ -137,11 +138,11 @@ class PruebasAppSocial(TestCase):
         self.client.force_login(self.user)
 
         respuesta = self.client.post(
-            reverse('alternar_like_publicacion', args=[publicacion.pk]),
+            reverse('alternar_me_gusta_publicacion', args=[publicacion.pk]),
         )
 
         self.assertEqual(respuesta.status_code, 404)
-        self.assertFalse(LikePublicacion.objects.filter(publicacion=publicacion).exists())
+        self.assertFalse(MeGustaPublicacion.objects.filter(publicacion=publicacion).exists())
         self.assertFalse(Notificacion.objects.exists())
 
     def test_borrado_por_moderacion_notifica_al_autor(self):
@@ -166,6 +167,160 @@ class PruebasAppSocial(TestCase):
         self.assertFalse(Post.objects.filter(pk=publicacion.pk).exists())
         aviso = Notificacion.objects.get(destinatario=self.user, tipo='publicacion_borrada')
         self.assertIn(publicacion.title, aviso.mensaje)
+
+    def test_acciones_instagram_solo_se_muestran_a_moderadores_y_con_imagen(self):
+        """Las acciones de Instagram requieren imagen y el permiso administrativo."""
+        publicacion_con_imagen = Post.objects.create(
+            author=self.user,
+            title='Publicación con foto',
+            content='Texto de la publicación.',
+            image='publicaciones/ruta.jpg',
+        )
+        Post.objects.create(
+            author=self.user,
+            title='Publicación sin foto',
+            content='Solo texto.',
+        )
+        self.client.force_login(self.user)
+        respuesta_sin_permiso = self.client.get(reverse('gestion_publicaciones'))
+        self.assertEqual(respuesta_sin_permiso.status_code, 403)
+
+        administrador = User.objects.create_user(username='moderador_instagram', password='Clave123!')
+        permiso = Permission.objects.get(
+            content_type__app_label='social_abrazapinos',
+            codename='change_post',
+        )
+        administrador.user_permissions.add(permiso)
+        self.client.force_login(administrador)
+
+        respuesta = self.client.get(reverse('gestion_publicaciones'))
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'Preparar para Instagram')
+        self.assertContains(respuesta, 'Compartir con Instagram')
+        self.assertContains(
+            respuesta,
+            reverse('descargar_imagen_instagram', args=[publicacion_con_imagen.pk]),
+        )
+        post_sin_imagen = Post.objects.get(title='Publicación sin foto')
+        self.assertNotContains(
+            respuesta,
+            reverse('compartir_publicacion_instagram', args=[post_sin_imagen.pk]),
+        )
+        self.assertContains(respuesta, 'Pasos manuales')
+        self.assertContains(respuesta, 'Publicación directa')
+
+    def test_descarga_preparada_para_instagram_exige_permiso_de_moderacion(self):
+        """La descarga protegida solo se sirve a usuarios con permiso change_post."""
+        with tempfile.TemporaryDirectory() as media_root, self.settings(MEDIA_ROOT=media_root):
+            publicacion = Post.objects.create(
+                author=self.user,
+                title='Foto protegida',
+                content='Contenido',
+                image=SimpleUploadedFile(
+                    'protegida.jpg',
+                    b'contenido-de-imagen-de-prueba',
+                    content_type='image/jpeg',
+                ),
+            )
+            self.client.force_login(self.friend)
+
+            respuesta_sin_permiso = self.client.get(
+                reverse('descargar_imagen_instagram', args=[publicacion.pk]),
+            )
+            self.assertEqual(respuesta_sin_permiso.status_code, 403)
+
+            administrador = User.objects.create_superuser(
+                username='admin_descarga',
+                email='descarga@example.com',
+                password='ClaveSegura123!',
+            )
+            self.client.force_login(administrador)
+            respuesta_autorizada = self.client.get(
+                reverse('descargar_imagen_instagram', args=[publicacion.pk]),
+            )
+            self.assertEqual(respuesta_autorizada.status_code, 200)
+            self.assertEqual(
+                respuesta_autorizada['Content-Disposition'],
+                'attachment; filename="protegida.jpg"',
+            )
+            respuesta_autorizada.close()
+
+    @override_settings(
+        INSTAGRAM_ID_CUENTA='cuenta-prueba',
+        INSTAGRAM_TOKEN_ACCESO='token-prueba-no-real',
+        INSTAGRAM_VERSION_API_GRAPH='vXX.0',
+        INSTAGRAM_URL_BASE_PUBLICA='https://abrazapinos.example',
+    )
+    @patch('social_abrazapinos.views.urlopen')
+    def test_compartir_instagram_publica_imagen_y_descripcion_con_meta(self, urlopen):
+        """La acción administrativa crea el contenedor y luego lo publica en Meta."""
+        publicacion = Post.objects.create(
+            author=self.user,
+            title='Ruta en Instagram',
+            content='Texto para compartir.',
+            image='publicaciones/ruta.jpg',
+        )
+        urlopen.side_effect = [
+            BytesIO(b'{"id":"contenedor-prueba"}'),
+            BytesIO(b'{"id":"publicacion-prueba"}'),
+        ]
+        administrador = User.objects.create_superuser(
+            username='admin_compartir',
+            email='compartir@example.com',
+            password='ClaveSegura123!',
+        )
+        self.client.force_login(administrador)
+
+        respuesta = self.client.post(
+            reverse('compartir_publicacion_instagram', args=[publicacion.pk]),
+            follow=True,
+        )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertRedirects(
+            respuesta,
+            reverse('gestion_publicaciones'),
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(urlopen.call_count, 2)
+        solicitud_contenedor = urlopen.call_args_list[0].args[0]
+        solicitud_publicacion = urlopen.call_args_list[1].args[0]
+        self.assertNotIn('token-prueba-no-real', solicitud_contenedor.full_url)
+        self.assertIn(b'image_url=https%3A%2F%2Fabrazapinos.example%2Fmedia%2Fpublicaciones%2Fruta.jpg', solicitud_contenedor.data)
+        self.assertIn(b'Ruta+en+Instagram', solicitud_contenedor.data)
+        self.assertIn(b'creation_id=contenedor-prueba', solicitud_publicacion.data)
+        self.assertContains(respuesta, 'se ha compartido en Instagram')
+
+    @patch('social_abrazapinos.views.urlopen')
+    def test_compartir_instagram_informa_configuracion_ausente_sin_llamar_a_meta(self, urlopen):
+        """Sin credenciales el endpoint explica qué configurar y no inicia una llamada."""
+        publicacion = Post.objects.create(
+            author=self.user,
+            title='Foto sin configuración',
+            content='Texto.',
+            image='publicaciones/foto.jpg',
+        )
+        administrador = User.objects.create_superuser(
+            username='admin_sin_instagram',
+            email='sin-instagram@example.com',
+            password='ClaveSegura123!',
+        )
+        self.client.force_login(administrador)
+
+        with override_settings(
+            INSTAGRAM_ID_CUENTA='',
+            INSTAGRAM_TOKEN_ACCESO='',
+            INSTAGRAM_VERSION_API_GRAPH='',
+            INSTAGRAM_URL_BASE_PUBLICA='https://abrazapinos.example',
+        ):
+            respuesta = self.client.post(
+                reverse('compartir_publicacion_instagram', args=[publicacion.pk]),
+                follow=True,
+            )
+
+        self.assertContains(respuesta, 'INSTAGRAM_ID_CUENTA')
+        urlopen.assert_not_called()
 
     def test_administrador_puede_ocultar_y_restaurar_publicaciones(self):
         """Las acciones del panel bloquean y vuelven a mostrar publicaciones."""
@@ -373,7 +528,7 @@ class PruebasAppSocial(TestCase):
         )
 
     def test_mis_publicaciones_muestra_historial_propio_incluidas_ocultas(self):
-        """La página privada lista posts propios, incluso los ocultos, y nada ajeno."""
+        """La página privada lista publicaciones propias, incluso las ocultas, y nada ajeno."""
         Post.objects.create(
             author=self.user,
             title='Mi publicación visible',
@@ -480,7 +635,7 @@ class PruebasAppSocial(TestCase):
         self.assertRedirects(respuesta_registro, reverse('social_home'), fetch_redirect_response=False)
 
     def test_friend_relationship_and_friend_visibility(self):
-        """Valida que la relación de amistad y la visibilidad de posts funciona."""
+        """Valida que la relación de amistad y la visibilidad de publicaciones funcionan."""
         self.client.login(username='ana', password='Test1234')
         response = self.client.get(reverse('add_friend', args=['luis']))
         self.assertEqual(response.status_code, 302)
@@ -525,7 +680,7 @@ class PruebasAppSocial(TestCase):
         self.assertContains(response, '499.99')
 
     def test_mis_publicaciones_include_detail_link(self):
-        """El perfil enlaza al historial de posts y este a cada detalle."""
+        """El perfil enlaza al historial de publicaciones y este a cada detalle."""
         publicacion = Post.objects.create(
             author=self.user,
             title='Publicación del perfil',
@@ -536,9 +691,9 @@ class PruebasAppSocial(TestCase):
         self.client.login(username='ana', password='Test1234')
         response = self.client.get(reverse('profile'))
         self.assertContains(response, reverse('mis_publicaciones'))
-        respuesta_posts = self.client.get(reverse('mis_publicaciones'))
+        respuesta_publicaciones = self.client.get(reverse('mis_publicaciones'))
         self.assertContains(
-            respuesta_posts,
+            respuesta_publicaciones,
             reverse('detalle_publicacion', args=[publicacion.pk]),
         )
 

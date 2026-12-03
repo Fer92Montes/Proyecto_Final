@@ -15,6 +15,15 @@
         .muted { color: #5d756b; }
         .hidden { color: #a83232; font-weight: bold; }
         .messages { padding: 10px 14px; background: white; border-radius: 8px; }
+        .imagen-publicacion { display: block; max-width: 100%; max-height: 260px; margin: 12px 0; border-radius: 10px; }
+        .acciones-instagram, .accion-instagram { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+        .acciones-instagram { margin-top: 12px; }
+        .accion-instagram details { position: relative; }
+        .accion-instagram summary { display: inline-flex; align-items: center; justify-content: center; width: 25px; height: 25px; border: 1px solid #6b8176; border-radius: 50%; color: #315343; font-weight: bold; cursor: pointer; list-style: none; }
+        .accion-instagram summary::-webkit-details-marker { display: none; }
+        .ayuda-instagram { position: absolute; z-index: 2; top: 32px; left: 0; width: min(320px, 80vw); padding: 12px; background: white; border: 1px solid #dfeae3; border-radius: 9px; box-shadow: 0 8px 20px rgba(0,0,0,.14); font-size: .9rem; font-weight: normal; }
+        .ayuda-instagram textarea { display: block; width: 100%; min-height: 90px; margin-top: 8px; }
+        .estado-instagram { width: 100%; margin: 4px 0; }
     </style>
 </head>
 <body>
@@ -30,8 +39,8 @@
         {% if messages %}
             <div class="messages" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>
         {% endif %}
-        <!-- Se muestran también los posts ya ocultos para permitir restaurarlos o eliminarlos. -->
-        {% for post in posts %}
+        <!-- Se muestran también las publicaciones ocultas para permitir restaurarlas o eliminarlas. -->
+        {% for post in publicaciones %}
             <article>
                 <div class="post-heading">
                     <div>
@@ -41,9 +50,56 @@
                     {% if post.is_hidden %}<span class="hidden">Oculta por moderación</span>{% else %}<span>Visible</span>{% endif %}
                 </div>
                 <p>{{ post.content|truncatewords:60 }}</p>
+                {% if post.image %}
+                    <img class="imagen-publicacion" src="{{ post.image.url }}" alt="Imagen de {{ post.title }}">
+                {% endif %}
+                {% if post.image and puede_compartir_instagram %}
+                    <!-- Solo moderadores ven las acciones de Instagram; los endpoints vuelven a verificar permisos. -->
+                    <div class="acciones-instagram">
+                        <div class="accion-instagram">
+                            <button
+                                type="button"
+                                class="preparar-instagram"
+                                data-url-descarga="{% url 'descargar_imagen_instagram' post.pk %}"
+                                data-texto-publicacion="{{ post.title }}&#10;&#10;{{ post.content }}"
+                                data-nombre-archivo="{{ post.image.name }}"
+                            >Preparar para Instagram</button>
+                            <details>
+                                <summary aria-label="Información para preparar Instagram">i</summary>
+                                <div class="ayuda-instagram">
+                                    <strong>Pasos manuales</strong>
+                                    <ol>
+                                        <li>Pulsa este botón: se descargará la imagen, se copiará el texto y se abrirá Instagram.</li>
+                                        <li>En Instagram, crea una publicación y selecciona la imagen descargada.</li>
+                                        <li>Pega el texto copiado en el campo de descripción y publica.</li>
+                                    </ol>
+                                    <label for="texto-publicacion-{{ post.pk }}">Texto para copiar si el navegador no lo copia:</label>
+                                    <textarea id="texto-publicacion-{{ post.pk }}" readonly>{{ post.title }}
+
+{{ post.content }}</textarea>
+                                </div>
+                            </details>
+                        </div>
+                        <div class="accion-instagram">
+                            <form method="post" action="{% url 'compartir_publicacion_instagram' post.pk %}" onsubmit="return confirm('La imagen y el texto se publicarán en la cuenta profesional de Instagram conectada. ¿Continuar?');">
+                                {% csrf_token %}
+                                <button type="submit">Compartir con Instagram</button>
+                            </form>
+                            <details>
+                                <summary aria-label="Información para compartir directamente">i</summary>
+                                <div class="ayuda-instagram">
+                                    <strong>Publicación directa</strong>
+                                    <p>Al confirmar, la aplicación enviará la imagen y el texto de esta publicación a Instagram. Requiere una cuenta profesional vinculada a Meta, permisos de publicación y las variables INSTAGRAM_ID_CUENTA, INSTAGRAM_TOKEN_ACCESO, INSTAGRAM_VERSION_API_GRAPH e INSTAGRAM_URL_BASE_PUBLICA configuradas en el servidor.</p>
+                                    <p>Meta debe poder descargar la imagen desde una dirección HTTPS pública.</p>
+                                </div>
+                            </details>
+                        </div>
+                        <p class="estado-instagram muted" role="status" aria-live="polite"></p>
+                    </div>
+                {% endif %}
                 <div class="actions">
                     {% if not post.is_hidden %}<a href="{% url 'detalle_publicacion' post.pk %}">Ver publicación</a>{% endif %}
-                    {% if can_moderate_posts %}
+                    {% if puede_moderar_publicaciones %}
                         <!-- Cada cambio de visibilidad es POST y el endpoint vuelve a comprobar el permiso Django. -->
                         <form method="post" action="{% url 'moderar_publicacion' post.pk %}">
                             {% csrf_token %}
@@ -56,7 +112,7 @@
                             {% endif %}
                         </form>
                     {% endif %}
-                    {% if can_delete_posts %}
+                    {% if puede_eliminar_publicaciones %}
                         <!-- El borrado definitivo solo se ofrece a cuentas con permiso delete_post. -->
                         <form method="post" action="{% url 'eliminar_publicacion_admin' post.pk %}" onsubmit="return confirm('¿Eliminar esta publicación definitivamente?');">
                             {% csrf_token %}
@@ -69,5 +125,57 @@
             <article><p>No hay publicaciones para moderar.</p></article>
         {% endfor %}
     </main>
+    <script>
+        // Descarga la imagen autorizada, copia el texto y abre Instagram tras la acción del administrador.
+        document.querySelectorAll('.preparar-instagram').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const estado = button.closest('.acciones-instagram').querySelector('.estado-instagram');
+                const ventanaInstagram = window.open('https://www.instagram.com/', '_blank', 'noopener');
+                button.disabled = true;
+                estado.textContent = 'Preparando imagen y texto...';
+                const copiarTexto = (async () => {
+                    try {
+                        if (!navigator.clipboard) {
+                            return false;
+                        }
+                        await navigator.clipboard.writeText(button.dataset.textoPublicacion);
+                        return true;
+                    } catch {
+                        return false;
+                    }
+                })();
+                try {
+                    const respuesta = await fetch(button.dataset.urlDescarga, {
+                        credentials: 'same-origin',
+                    });
+                    if (!respuesta.ok) {
+                        throw new Error('No se pudo descargar la imagen.');
+                    }
+                    const imagen = await respuesta.blob();
+                    const urlImagen = URL.createObjectURL(imagen);
+                    const descarga = document.createElement('a');
+                    descarga.href = urlImagen;
+                    descarga.download = button.dataset.nombreArchivo.split('/').pop();
+                    document.body.appendChild(descarga);
+                    descarga.click();
+                    descarga.remove();
+                    window.setTimeout(() => URL.revokeObjectURL(urlImagen), 1000);
+
+                    const textoCopiado = await copiarTexto;
+                    if (textoCopiado) {
+                        estado.textContent = ventanaInstagram
+                            ? 'Imagen descargada, texto copiado e Instagram abierto.'
+                            : 'Imagen descargada y texto copiado. Abre Instagram para continuar.';
+                    } else {
+                        estado.textContent = 'Imagen descargada. Abre la información (i) para copiar el texto y abre Instagram.';
+                    }
+                } catch (error) {
+                    estado.textContent = `${error.message} Puedes copiar el texto desde la información (i).`;
+                } finally {
+                    button.disabled = false;
+                }
+            });
+        });
+    </script>
 </body>
 </html>

@@ -355,7 +355,7 @@
         </form>
 
         <section>
-            <!-- El feed recorre el contexto 'posts', que ya viene filtrado por visibilidad en la vista. -->
+            <!-- El contexto 'posts' contiene publicaciones previamente filtradas por visibilidad. -->
             <h2 class="section-title">Últimas publicaciones</h2>
             <p class="feed-results" role="status">
                 {% if search_query %}{{ result_count }} resultado(s) para «{{ search_query }}»{% else %}{{ result_count }} publicación(es) visibles{% endif %}
@@ -377,15 +377,15 @@
                         <div class="actions">
                             <a href="{% url 'detalle_publicacion' post.pk %}">Ver publicación</a>
                             {% if user.is_authenticated %}
-                                <form method="post" action="{% url 'alternar_like_publicacion' post.pk %}">
+                                <form method="post" action="{% url 'alternar_me_gusta_publicacion' post.pk %}">
                                     {% csrf_token %}
                                     <input type="hidden" name="next" value="{{ request.get_full_path }}">
                                     <button type="submit" style="border:0;border-radius:8px;padding:10px 14px;background:var(--primary);color:white;font:inherit;font-weight:bold;cursor:pointer;">
-                                        {% if post.user_has_liked %}♥ Te gusta{% else %}♡ Me gusta{% endif %} · {{ post.likes_count }}
+                                        {% if post.usuario_ha_indicado_me_gusta %}♥ Te gusta{% else %}♡ Me gusta{% endif %} · {{ post.cantidad_me_gusta }}
                                     </button>
                                 </form>
                             {% else %}
-                                <span aria-label="Likes">{{ post.likes_count }} ♥</span>
+                                <span aria-label="Me gusta">{{ post.cantidad_me_gusta }} ♥</span>
                             {% endif %}
                         </div>
                     </article>

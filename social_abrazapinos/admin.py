@@ -7,13 +7,13 @@ from .models import Post, Profile, notificar_publicacion_eliminada
 
 @admin.action(description='Bloquear/ocultar publicaciones seleccionadas')
 def ocultar_publicaciones(modeladmin, request, queryset):
-    """Suspende en bloque posts seleccionados sin borrar su contenido ni imagen."""
+    """Oculta temporalmente publicaciones seleccionadas sin borrar contenido ni imagen."""
     queryset.update(is_hidden=True)
 
 
 @admin.action(description='Volver a mostrar publicaciones seleccionadas')
 def mostrar_publicaciones(modeladmin, request, queryset):
-    """Restaura en bloque la visibilidad normal de posts moderados."""
+    """Restaura la visibilidad normal de las publicaciones moderadas seleccionadas."""
     queryset.update(is_hidden=False)
 
 

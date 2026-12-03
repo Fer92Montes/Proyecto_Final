@@ -55,7 +55,7 @@ class ServicioSocial:
 
     @staticmethod
     def obtener_publicaciones_usuario(usuario: User, visitante: User | None = None) -> Iterable[Post]:
-        """Obtiene los posts del usuario filtrados según el usuario que los está viendo."""
+        """Obtiene las publicaciones del usuario según los permisos de quien las consulta."""
         # Se consulta el conjunto de publicaciones del autor y luego se filtra con la
         # lógica de visibilidad de cada post según el visitante concreto.
         queryset = Post.objects.filter(author=usuario, is_hidden=False).order_by('-created_at')

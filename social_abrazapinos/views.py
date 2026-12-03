@@ -1,14 +1,22 @@
 """Vistas de la aplicación social."""
 
+import json
+import os
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urljoin, urlparse
+from urllib.request import Request, urlopen
+
 from django.contrib import messages
+from django.conf import settings
 from django.contrib.auth.decorators import login_required, permission_required
 from django.contrib.auth import login, logout
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
 from django.contrib.auth.models import User
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.files.storage import default_storage
 from django.core.paginator import Paginator
 from django.db.models import BooleanField, Count, Exists, OuterRef, Q, Value
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -24,7 +32,7 @@ from .forms import (
 from .mixins import MixinContextoPerfil, MixinRequiereAutenticacion
 from .models import (
     Friendship,
-    LikePublicacion,
+    MeGustaPublicacion,
     Notificacion,
     Post,
     notificar_publicacion_eliminada,
@@ -58,11 +66,14 @@ class VistaInicioSocial(TemplateView):
         contexto = super().get_context_data(**kwargs)
         consulta = self.request.GET.get('q', '').strip()
         publicaciones = ServicioSocial.obtener_publicaciones_visibles(self.request.user)
-        publicaciones = publicaciones.annotate(likes_count=Count('likes', distinct=True))
+        # La agregación permite mostrar el total sin consultar cada reacción por separado.
+        publicaciones = publicaciones.annotate(
+            cantidad_me_gusta=Count('me_gusta', distinct=True)
+        )
         if self.request.user.is_authenticated:
             publicaciones = publicaciones.annotate(
-                user_has_liked=Exists(
-                    LikePublicacion.objects.filter(
+                usuario_ha_indicado_me_gusta=Exists(
+                    MeGustaPublicacion.objects.filter(
                         publicacion_id=OuterRef('pk'),
                         usuario=self.request.user,
                     )
@@ -70,10 +81,10 @@ class VistaInicioSocial(TemplateView):
             )
         else:
             publicaciones = publicaciones.annotate(
-                user_has_liked=Value(False, output_field=BooleanField())
+                usuario_ha_indicado_me_gusta=Value(False, output_field=BooleanField())
             )
         if consulta:
-            # La búsqueda se aplica después de permisos, limitando resultados a posts visibles.
+            # La búsqueda se aplica después de permisos, limitando resultados a publicaciones visibles.
             publicaciones = publicaciones.filter(
                 Q(title__icontains=consulta)
                 | Q(content__icontains=consulta)
@@ -99,25 +110,177 @@ class VistaGestionPublicaciones(LoginRequiredMixin, UserPassesTestMixin, Templat
     login_url = 'login'
 
     def test_func(self):
-        """Autoriza acceso si el usuario puede ocultar/restaurar o eliminar posts."""
+        """Autoriza acceso si el usuario puede ocultar, restaurar o eliminar publicaciones."""
         return (
             self.request.user.has_perm('social_abrazapinos.change_post')
             or self.request.user.has_perm('social_abrazapinos.delete_post')
         )
 
     def get_context_data(self, **kwargs):
-        """Entrega autores y permisos individuales para pintar solo acciones permitidas."""
+        """Entrega autores y permisos individuales para pintar solo acciones permitidas.
+
+        El indicador de publicación en Instagram solo controla la interfaz; la vista
+        que ejecuta la acción vuelve a exigir el permiso en el servidor.
+        """
         contexto = super().get_context_data(**kwargs)
         contexto.update({
-            'posts': Post.objects.select_related('author').all(),
-            'can_moderate_posts': self.request.user.has_perm(
+            'publicaciones': Post.objects.select_related('author').all(),
+            'puede_moderar_publicaciones': self.request.user.has_perm(
                 'social_abrazapinos.change_post'
             ),
-            'can_delete_posts': self.request.user.has_perm(
+            'puede_compartir_instagram': self.request.user.has_perm(
+                'social_abrazapinos.change_post'
+            ),
+            'puede_eliminar_publicaciones': self.request.user.has_perm(
                 'social_abrazapinos.delete_post'
             ),
         })
         return contexto
+
+
+class ErrorPublicacionInstagram(Exception):
+    """Error esperado al validar o publicar contenido en Instagram."""
+
+
+def _url_imagen_publica_instagram(request, publicacion):
+    """Construye y valida la URL HTTPS que Meta necesita para descargar la imagen.
+
+    Se prefiere la dirección pública configurada para el despliegue; si el
+    almacenamiento ya entrega una URL absoluta, se conserva. Meta no puede
+    descargar medios desde localhost ni desde una dirección sin HTTPS.
+    """
+    url_imagen = publicacion.image.url
+    base_publica = getattr(settings, 'INSTAGRAM_URL_BASE_PUBLICA', '').strip()
+    if base_publica and not urlparse(url_imagen).scheme:
+        url_imagen = urljoin(f'{base_publica.rstrip("/")}/', url_imagen.lstrip('/'))
+    elif not urlparse(url_imagen).scheme:
+        url_imagen = request.build_absolute_uri(url_imagen)
+
+    url_analizada = urlparse(url_imagen)
+    if (
+        url_analizada.scheme != 'https'
+        or not url_analizada.hostname
+        or url_analizada.hostname.lower() in {'localhost', '127.0.0.1', '::1'}
+    ):
+        raise ErrorPublicacionInstagram(
+            'La imagen debe estar disponible en una URL HTTPS pública para que Meta pueda descargarla.'
+        )
+    return url_imagen
+
+
+def _enviar_solicitud_graph_instagram(recurso, datos):
+    """Envía un POST autenticado a Graph API sin exponer el token en la URL.
+
+    Los nombres de los recursos, parámetros y campos de respuesta siguen el
+    contrato oficial en inglés de Meta; los datos funcionales y errores se
+    gestionan en español dentro de la aplicación.
+    """
+    version_api = settings.INSTAGRAM_VERSION_API_GRAPH.strip()
+    id_cuenta = settings.INSTAGRAM_ID_CUENTA.strip()
+    token_acceso = settings.INSTAGRAM_TOKEN_ACCESO.strip()
+    if not version_api or not id_cuenta or not token_acceso:
+        raise ErrorPublicacionInstagram(
+            'Falta configurar INSTAGRAM_ID_CUENTA, INSTAGRAM_TOKEN_ACCESO e '
+            'INSTAGRAM_VERSION_API_GRAPH en el entorno del servidor.'
+        )
+
+    url = f'https://graph.facebook.com/{version_api}/{id_cuenta}/{recurso}'
+    # Meta exige access_token como parámetro; se envía en el cuerpo HTTPS y no en la URL.
+    cuerpo_solicitud = urlencode({**datos, 'access_token': token_acceso}).encode('utf-8')
+    solicitud = Request(
+        url,
+        data=cuerpo_solicitud,
+        headers={'Content-Type': 'application/x-www-form-urlencoded'},
+        method='POST',
+    )
+    try:
+        # El límite evita mantener ocupada la petición web si Meta no responde.
+        with urlopen(solicitud, timeout=20) as respuesta:
+            contenido = respuesta.read()
+    except HTTPError as error:
+        # Meta devuelve detalles JSON para errores HTTP; no se incluye aquí el token.
+        contenido = error.read()
+        try:
+            detalle = json.loads(contenido).get('error', {}).get('message', '')
+        except (json.JSONDecodeError, AttributeError):
+            detalle = ''
+        raise ErrorPublicacionInstagram(
+            detalle or f'Meta rechazó la solicitud (HTTP {error.code}).'
+        ) from error
+    except (URLError, TimeoutError) as error:
+        raise ErrorPublicacionInstagram(
+            'No se pudo conectar con Meta. Comprueba la conexión e inténtalo de nuevo.'
+        ) from error
+
+    try:
+        resultado = json.loads(contenido)
+    except json.JSONDecodeError as error:
+        raise ErrorPublicacionInstagram('Meta devolvió una respuesta no válida.') from error
+    if not isinstance(resultado, dict):
+        raise ErrorPublicacionInstagram('Meta devolvió una respuesta no válida.')
+    return resultado
+
+
+@login_required(login_url='login')
+@permission_required('social_abrazapinos.change_post', raise_exception=True)
+@require_GET
+def descargar_imagen_para_instagram(request, pk):
+    """Entrega la imagen como descarga solo a moderadores autenticados.
+
+    La lectura pasa por el almacenamiento configurado en Django y la respuesta
+    fuerza descarga para que el navegador la guarde en el equipo del administrador.
+    """
+    publicacion = get_object_or_404(Post, pk=pk)
+    if not publicacion.image:
+        raise Http404('La publicación no tiene imagen.')
+    archivo = default_storage.open(publicacion.image.name, 'rb')
+    nombre = os.path.basename(publicacion.image.name) or 'publicacion'
+    return FileResponse(archivo, as_attachment=True, filename=nombre)
+
+
+@login_required(login_url='login')
+@permission_required('social_abrazapinos.change_post', raise_exception=True)
+@require_POST
+def compartir_publicacion_instagram(request, pk):
+    """Publica una imagen en la cuenta profesional configurada mediante Graph API.
+
+    La operación sigue el flujo requerido por Meta: crear primero un contenedor
+    de medios con image_url y caption, y publicarlo después con su creation_id.
+    Esos nombres ingleses son campos obligatorios del servicio externo.
+    """
+    publicacion = get_object_or_404(Post, pk=pk)
+    if not publicacion.image:
+        messages.error(request, 'No se puede compartir: la publicación no tiene imagen.')
+        return redirect('gestion_publicaciones')
+
+    try:
+        # La imagen debe ser públicamente accesible para que Meta pueda descargarla.
+        url_imagen = _url_imagen_publica_instagram(request, publicacion)
+        contenedor = _enviar_solicitud_graph_instagram('media', {
+            # image_url y caption son los nombres definidos por la API oficial.
+            'image_url': url_imagen,
+            'caption': f'{publicacion.title}\n\n{publicacion.content}',
+        })
+        id_contenedor = contenedor.get('id')
+        if not id_contenedor:
+            raise ErrorPublicacionInstagram(
+                'Meta no devolvió el identificador de la publicación preparada.'
+            )
+        # media_publish confirma la publicación del contenedor creado en el paso anterior.
+        resultado = _enviar_solicitud_graph_instagram('media_publish', {
+            'creation_id': id_contenedor,
+        })
+        if not resultado.get('id'):
+            raise ErrorPublicacionInstagram(
+                'Meta no confirmó que la publicación se haya compartido.'
+            )
+    except ErrorPublicacionInstagram as error:
+        # Se comunica el fallo al administrador sin simular una publicación correcta.
+        messages.error(request, f'No se pudo compartir en Instagram: {error}')
+        return redirect('gestion_publicaciones')
+
+    messages.success(request, 'La publicación con imagen se ha compartido en Instagram.')
+    return redirect('gestion_publicaciones')
 
 
 @login_required(login_url='login')
@@ -174,7 +337,7 @@ class VistaPerfilUsuario(MixinRequiereAutenticacion, MixinContextoPerfil, Templa
 
 
 class VistaMisPublicaciones(MixinRequiereAutenticacion, TemplateView):
-    """Muestra al autor su historial completo, también posts privados u ocultos.
+    """Muestra al autor su historial completo, también publicaciones privadas u ocultas.
 
     El queryset siempre se filtra por el usuario de sesión; no acepta un autor
     recibido por URL y así nunca expone publicaciones ajenas.
@@ -262,16 +425,18 @@ class VistaDetallePublicacion(View):
         # Antes de renderizar la vista de detalle, se comprueba la visibilidad de la
         # publicación para evitar que un usuario vea contenido que no debería.
         publicacion = get_object_or_404(
-            Post.objects.annotate(likes_count=Count('likes', distinct=True)),
+            Post.objects.annotate(
+                cantidad_me_gusta=Count('me_gusta', distinct=True)
+            ),
             pk=pk,
         )
 
         if not publicacion.is_visible_to(request.user if request.user.is_authenticated else None):
             raise Http404('La publicación no está disponible para ti.')
 
-        publicacion.user_has_liked = (
+        publicacion.usuario_ha_indicado_me_gusta = (
             request.user.is_authenticated
-            and LikePublicacion.objects.filter(
+            and MeGustaPublicacion.objects.filter(
                 publicacion=publicacion,
                 usuario=request.user,
             ).exists()
@@ -281,13 +446,17 @@ class VistaDetallePublicacion(View):
 
 @login_required(login_url='login')
 @require_POST
-def alternar_like_publicacion(request, pk):
-    """Añade o retira un like y avisa al autor solo al recibir un like nuevo."""
+def alternar_me_gusta_publicacion(request, pk):
+    """Añade o retira la reacción «me gusta» y avisa al autor de una reacción nueva.
+
+    Se comprueba primero la visibilidad para impedir que una petición POST directa
+    revele o permita reaccionar a publicaciones privadas o moderadas.
+    """
     publicacion = get_object_or_404(Post, pk=pk)
     if not publicacion.is_visible_to(request.user):
         raise Http404('La publicación no está disponible para ti.')
 
-    like, creado = LikePublicacion.objects.get_or_create(
+    reaccion, creado = MeGustaPublicacion.objects.get_or_create(
         publicacion=publicacion,
         usuario=request.user,
     )
@@ -302,8 +471,8 @@ def alternar_like_publicacion(request, pk):
             )
         messages.success(request, 'Has indicado que te gusta esta publicación.')
     else:
-        like.delete()
-        messages.info(request, 'Has retirado tu like de esta publicación.')
+        reaccion.delete()
+        messages.info(request, 'Has retirado tu indicación de que te gusta esta publicación.')
 
     destino = request.POST.get('next', '')
     if not url_has_allowed_host_and_scheme(
@@ -341,7 +510,7 @@ class VistaEditarPublicacion(MixinRequiereAutenticacion, View):
         return render(request, self.template_name, {'form': FormularioPublicacion(instance=publicacion)})
 
     def post(self, request, pk, *args, **kwargs):
-        """Guarda los campos y/o imagen nuevos sin permitir editar posts ajenos."""
+        """Guarda los campos o la imagen sin permitir editar publicaciones ajenas."""
         publicacion = get_object_or_404(Post, pk=pk)
         if publicacion.author != request.user:
             raise Http404('No tienes permisos para editar esta publicación.')
@@ -527,7 +696,7 @@ def vista_editar_perfil(request):
 
 
 def vista_crear_publicacion(request):
-    """Mantiene la creación de posts para compatibilidad con llamadas directas."""
+    """Mantiene la creación de publicaciones para compatibilidad con llamadas directas."""
     return VistaCrearPublicacion.as_view()(request)
 
 
