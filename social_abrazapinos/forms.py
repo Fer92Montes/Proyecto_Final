@@ -19,6 +19,8 @@ class FormularioPerfil(forms.ModelForm):
     bike_model = forms.CharField(max_length=150, required=False, label='Modelo de bicicleta')
 
     class Meta:
+        """Vincula el formulario al perfil y limita los campos persistidos."""
+
         model = Profile
         fields = ['bio', 'city', 'instagram', 'strava', 'bike_model']
 
@@ -52,6 +54,8 @@ class FormularioPublicacion(forms.ModelForm):
     """
 
     class Meta:
+        """Define los campos de publicación editables desde la aplicación."""
+
         model = Post
         fields = ['title', 'content', 'image', 'visibility']
         widgets = {

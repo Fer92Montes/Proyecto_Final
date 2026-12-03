@@ -13,6 +13,8 @@ class FormularioProducto(forms.ModelForm):
     """
 
     class Meta:
+        """Configura los campos comerciales y las ayudas de entrada del catálogo."""
+
         model = Producto
         fields = ('name', 'description', 'price', 'stock', 'image', 'requires_size')
         labels = {

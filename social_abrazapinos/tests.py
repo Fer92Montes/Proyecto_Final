@@ -738,6 +738,7 @@ class PruebasAppSocial(TestCase):
     def test_publicacion_admite_subir_y_reemplazar_imagen(self):
         """Crear y editar aceptan imagen y eliminan el archivo reemplazado."""
         def imagen_png(nombre, color):
+            """Crea una carga PNG pequeña para probar el almacenamiento de imágenes."""
             buffer = BytesIO()
             Image.new('RGB', (2, 2), color=color).save(buffer, format='PNG')
             return SimpleUploadedFile(nombre, buffer.getvalue(), content_type='image/png')

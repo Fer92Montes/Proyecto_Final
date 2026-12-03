@@ -53,6 +53,8 @@ class Friendship(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        """Evita duplicar la misma dirección de amistad y prioriza relaciones recientes."""
+
         constraints = [
             models.UniqueConstraint(fields=['from_user', 'to_user'], name='unique_friendship'),
         ]
@@ -72,6 +74,7 @@ class Friendship(models.Model):
         ).exists()
 
     def __str__(self):
+        """Muestra el sentido en que se guardó la relación para administración."""
         return f'{self.from_user} -> {self.to_user}'
 
 
@@ -134,6 +137,8 @@ class MeGustaPublicacion(models.Model):
     creado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        """Permite una reacción por usuario y muestra primero las más recientes."""
+
         ordering = ['-creado_en']
         constraints = [
             models.UniqueConstraint(
@@ -173,9 +178,12 @@ class Notificacion(models.Model):
     creada_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        """Ordena la bandeja para que los avisos nuevos aparezcan primero."""
+
         ordering = ['-creada_en']
 
     def __str__(self):
+        """Usa el mensaje como representación legible de la notificación."""
         return self.mensaje
 
 

@@ -1,7 +1,7 @@
 """Modelos de la aplicación de tienda."""
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 
@@ -85,10 +85,42 @@ class Pedido(models.Model):
     creado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:
+        """Presenta primero los pedidos creados más recientemente."""
+
         ordering = ['-creado_en']
 
     def __str__(self):
+        """Identifica el pedido por su clave y el nombre de quien lo recibe."""
         return f'Pedido #{self.pk} de {self.destinatario}'
+
+    def marcar_como_pagado(self, session_id):
+        """Confirma el pago si corresponde a la sesión Stripe asociada al pedido."""
+        # El bloqueo y la comprobación dentro de la transacción hacen idempotentes
+        # tanto el retorno del navegador como los webhooks concurrentes de Stripe.
+        with transaction.atomic():
+            pedido = type(self).objects.select_for_update().get(pk=self.pk)
+            if pedido.stripe_session_id != session_id:
+                return False
+            if pedido.estado == 'pendiente_pago':
+                pedido.estado = 'pagado'
+                pedido.save(update_fields=['estado'])
+            return pedido.estado == 'pagado'
+
+    def cancelar_y_devolver_stock(self):
+        """Cancela un pago pendiente y devuelve sus unidades reservadas al inventario."""
+        # Solo la primera transición desde pendiente_pago devuelve stock; las llamadas
+        # repetidas de una cancelación o webhook no duplican las unidades.
+        with transaction.atomic():
+            pedido = type(self).objects.select_for_update().get(pk=self.pk)
+            if pedido.estado != 'pendiente_pago':
+                return False
+            for linea in pedido.lineas.select_related('producto'):
+                producto = Producto.objects.select_for_update().get(pk=linea.producto_id)
+                producto.stock += linea.cantidad
+                producto.save(update_fields=['stock'])
+            pedido.estado = 'cancelado'
+            pedido.save(update_fields=['estado'])
+            return True
 
 
 # Cada línea congela el nombre y precio aplicados para que cambios futuros del catálogo
@@ -114,6 +146,7 @@ class LineaPedido(models.Model):
         return self.precio_unitario * self.cantidad
 
     def __str__(self):
+        """Resume la línea con la cantidad y el nombre histórico del producto."""
         return f'{self.cantidad} × {self.nombre_producto}'
 
 

@@ -827,6 +827,15 @@ class PruebasCarrito(TestCase):
 		self.assertEqual(pedido.estado, 'pagado')
 		self.assertEqual(self.producto.stock, 4)
 
+	def test_pedido_no_confirma_pago_de_otra_sesion_stripe(self):
+		"""El modelo solo acepta pagos asociados a la sesión Stripe del pedido."""
+		pedido = self._crear_pedido_pendiente()
+
+		self.assertFalse(pedido.marcar_como_pagado('cs_test_ajena'))
+
+		pedido.refresh_from_db()
+		self.assertEqual(pedido.estado, 'pendiente_pago')
+
 	@override_settings(STRIPE_WEBHOOK_SECRET='whsec_test_abrazapinos')
 	@patch('shop_abrazapinos.views.stripe.Webhook.construct_event')
 	def test_webhook_de_expiracion_libera_stock_una_sola_vez(self, construir_evento):

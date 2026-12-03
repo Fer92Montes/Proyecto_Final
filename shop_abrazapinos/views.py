@@ -635,7 +635,7 @@ def confirmar_pedido(request):
             })
     except stripe.StripeError:
         logger.exception('No se pudo crear la sesión de pago para el pedido %s.', pedido.pk)
-        _cancelar_pedido_y_liberar_stock(pedido.pk)
+        pedido.cancelar_y_devolver_stock()
         messages.error(request, 'No se pudo iniciar el pago con Stripe. Inténtalo de nuevo.')
         return redirect('tramitar_pedido')
 
@@ -643,35 +643,6 @@ def confirmar_pedido(request):
     pedido.save(update_fields=['stripe_session_id'])
     # El carrito permanece intacto hasta que el pago quede confirmado por Stripe.
     return redirect(sesion_pago.url)
-
-
-def _marcar_pedido_pagado(pedido_id, session_id):
-    """Marca como pagado solo el pedido ligado a la sesión Stripe verificada."""
-    # El bloqueo de fila y la transición solo desde pendiente_pago hacen idempotente el evento.
-    with transaction.atomic():
-        pedido = Pedido.objects.select_for_update().get(pk=pedido_id)
-        if pedido.stripe_session_id != session_id:
-            return False
-        if pedido.estado == 'pendiente_pago':
-            pedido.estado = 'pagado'
-            pedido.save(update_fields=['estado'])
-        return pedido.estado == 'pagado'
-
-
-def _cancelar_pedido_y_liberar_stock(pedido_id):
-    """Cancela un pago pendiente y devuelve sus unidades una sola vez al inventario."""
-    # La transición protegida evita reponer stock dos veces si llega más de un aviso de Stripe.
-    with transaction.atomic():
-        pedido = Pedido.objects.select_for_update().get(pk=pedido_id)
-        if pedido.estado != 'pendiente_pago':
-            return False
-        for linea in pedido.lineas.select_related('producto'):
-            producto = Producto.objects.select_for_update().get(pk=linea.producto_id)
-            producto.stock += linea.cantidad
-            producto.save(update_fields=['stock'])
-        pedido.estado = 'cancelado'
-        pedido.save(update_fields=['estado'])
-        return True
 
 
 @require_GET
@@ -694,7 +665,7 @@ def stripe_success(request, pk):
         return redirect('ver_carrito')
 
     # La URL de retorno no prueba el pago; se confirma solo tras leer payment_status desde la API.
-    if sesion_pago.payment_status == 'paid' and _marcar_pedido_pagado(pedido.pk, session_id):
+    if sesion_pago.payment_status == 'paid' and pedido.marcar_como_pagado(session_id):
         request.session['carrito'] = {}
         return redirect('pedido_confirmado', pk=pedido.pk)
 
@@ -713,7 +684,7 @@ def stripe_cancel(request, pk):
             cliente = _cliente_stripe()
             # Se solicita expiración al proveedor y solo entonces se libera la reserva local.
             cliente.v1.checkout.sessions.expire(pedido.stripe_session_id)
-            _cancelar_pedido_y_liberar_stock(pedido.pk)
+            pedido.cancelar_y_devolver_stock()
         except stripe.StripeError:
             # El webhook checkout.session.expired liberará la reserva si la API falla aquí.
             logger.exception('No se pudo cancelar la sesión Stripe del pedido %s.', pedido.pk)
@@ -747,9 +718,9 @@ def stripe_webhook(request):
     # Los eventos asíncronos terminados solo se aprueban si reportan pago efectivamente liquidado.
     if evento.type in ('checkout.session.completed', 'checkout.session.async_payment_succeeded'):
         if sesion_pago.get('payment_status') == 'paid':
-            _marcar_pedido_pagado(pedido_id, sesion_pago.get('id'))
+            Pedido.objects.get(pk=pedido_id).marcar_como_pagado(sesion_pago.get('id'))
     elif evento.type in ('checkout.session.expired', 'checkout.session.async_payment_failed'):
-        _cancelar_pedido_y_liberar_stock(pedido_id)
+        Pedido.objects.get(pk=pedido_id).cancelar_y_devolver_stock()
     return HttpResponse(status=200)
 
 
