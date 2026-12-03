@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Perfil de {{ profile_user.username }}</title>
@@ -156,6 +157,7 @@
             box-shadow: 0 8px 20px rgba(0,0,0,0.14);
         }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
 <body data-theme="light">
     <!-- Vista pública del perfil de un usuario. Aquí se muestran sus datos, la relación con el usuario actual y el acceso a la zona social. -->
@@ -242,7 +244,7 @@
                         <p>{{ post.content }}</p>
                         <small>{{ post.get_visibility_display }} · {{ post.created_at|date:"d/m/Y H:i" }}</small>
                         <div style="margin-top:12px;">
-                            <a href="{% url 'detalle_publicacion' post.pk %}" style="display:inline-block; text-decoration:none; background: var(--primary); color: white; border-radius: 10px; padding: 8px 12px; font-weight: bold;">Entrar a la publicación</a>
+                            <a class="button" href="{% url 'detalle_publicacion' post.pk %}">Entrar a la publicación</a>
                         </div>
                     </div>
                 {% endfor %}

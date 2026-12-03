@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Gestionar pedidos | Abrazapinos</title>
@@ -19,22 +20,24 @@
         a, button { display: inline-block; border: 0; border-radius: 8px; padding: 10px 14px; background: #6b3f28; color: white; font: inherit; font-weight: bold; text-decoration: none; cursor: pointer; }
         @media (max-width: 600px) { .filters label, .filters input, .filters select { width: 100%; } }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body>
+<body data-theme="light" data-app-section="shop">
     <main>
         <!-- La vista solo expone pedidos globales a usuarios con permiso view_pedido. -->
-        <header>
+        <header class="card">
             <div>
                 <h1>Gestionar pedidos</h1>
                 <p class="muted">Busca por usuario, correo, destinatario, producto o estado.</p>
             </div>
             <div class="actions">
+                {% include 'social_abrazapinos/theme_toggle.html' %}
                 {% include 'social_abrazapinos/notification_bell.html' %}
-                <a href="{% url 'administracion' %}">Volver a Administración</a>
+                <a class="button" href="{% url 'administracion' %}">Volver a Administración</a>
             </div>
         </header>
         <!-- El formulario GET permite compartir filtros y conservarlos al paginar. -->
-        <form class="filters" method="get">
+        <form class="filters search-panel" method="get">
             <label>
                 Usuario o destinatario
                 <input type="search" name="usuario" value="{{ search_user }}" placeholder="Nombre o correo">
@@ -53,12 +56,12 @@
                 </select>
             </label>
             <button type="submit">Filtrar</button>
-            <a href="{% url 'gestion_pedidos' %}">Limpiar</a>
+            <a class="button" href="{% url 'gestion_pedidos' %}">Limpiar</a>
         </form>
 
         <!-- Cada pedido muestra el comprador y sus líneas históricas, con acceso al detalle de entrega. -->
         {% for pedido in page_obj %}
-            <article>
+            <article class="card">
                 <div class="order-heading">
                     <h2>Pedido #{{ pedido.pk }}</h2>
                     <strong>{{ pedido.get_estado_display }}</strong>
@@ -79,23 +82,24 @@
                         <li>El pedido todavía no contiene productos.</li>
                     {% endfor %}
                 </ul>
-                <a href="{% url 'detalle_pedido' pedido.pk %}">Ver pedido completo</a>
+                <a class="button" href="{% url 'detalle_pedido' pedido.pk %}">Ver pedido completo</a>
             </article>
         {% empty %}
-            <article><p>No se encontraron pedidos con esos filtros.</p></article>
+            <article class="card"><p>No se encontraron pedidos con esos filtros.</p></article>
         {% endfor %}
 
         {% if page_obj.has_other_pages %}
             <nav class="actions" aria-label="Paginación">
                 {% if page_obj.has_previous %}
-                    <a href="?usuario={{ search_user|urlencode }}&amp;producto={{ search_product|urlencode }}&amp;estado={{ selected_status|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Anterior</a>
+                    <a class="button" href="?usuario={{ search_user|urlencode }}&amp;producto={{ search_product|urlencode }}&amp;estado={{ selected_status|urlencode }}&amp;page={{ page_obj.previous_page_number }}">Anterior</a>
                 {% endif %}
                 <span>Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}</span>
                 {% if page_obj.has_next %}
-                    <a href="?usuario={{ search_user|urlencode }}&amp;producto={{ search_product|urlencode }}&amp;estado={{ selected_status|urlencode }}&amp;page={{ page_obj.next_page_number }}">Siguiente</a>
+                    <a class="button" href="?usuario={{ search_user|urlencode }}&amp;producto={{ search_product|urlencode }}&amp;estado={{ selected_status|urlencode }}&amp;page={{ page_obj.next_page_number }}">Siguiente</a>
                 {% endif %}
             </nav>
         {% endif %}
     </main>
+    <script src="{% static 'social_abrazapinos/js/theme_toggle.js' %}" defer></script>
 </body>
 </html>

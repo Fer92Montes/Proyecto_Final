@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Administración | Abrazapinos</title>
@@ -15,44 +16,47 @@
         .muted { color: #5d756b; }
         a { display: inline-block; border-radius: 8px; padding: 11px 15px; background: #1d5b3d; color: white; font-weight: bold; text-decoration: none; }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body>
+<body data-theme="light">
     <main>
         <!-- La pantalla central reúne las herramientas y cada enlace se limita por los permisos Django correspondientes. -->
-        <header>
+        <header class="card">
             <div>
                 <h1>Administración</h1>
                 <p class="muted">Accede a las herramientas de gestión disponibles para tu cuenta.</p>
             </div>
             <div class="actions">
+                {% include 'social_abrazapinos/theme_toggle.html' %}
                 {% include 'social_abrazapinos/notification_bell.html' %}
-                <a href="{% url 'social_home' %}">Volver a Social</a>
-                <a href="{% url 'shop_home' %}">Ir a la tienda</a>
+                <a class="button" href="{% url 'social_home' %}">Volver a Social</a>
+                <a class="button" href="{% url 'shop_home' %}">Ir a la tienda</a>
             </div>
         </header>
         <section class="cards" aria-label="Herramientas de administración">
             {% if perms.shop_abrazapinos.add_producto or perms.shop_abrazapinos.change_producto or perms.shop_abrazapinos.delete_producto %}
-                <article>
+                <article class="feature">
                     <h2>Gestión de productos</h2>
                     <p class="muted">Añade y actualiza productos, precios, existencias, tallas e imágenes.</p>
-                    <a href="{% url 'gestion_productos' %}">Gestionar productos</a>
+                    <a class="button" href="{% url 'gestion_productos' %}">Gestionar productos</a>
                 </article>
             {% endif %}
             {% if perms.shop_abrazapinos.view_pedido %}
-                <article>
+                <article class="feature">
                     <h2>Gestión de compras</h2>
                     <p class="muted">Consulta los pedidos de todos los usuarios y filtra por comprador, producto o estado.</p>
-                    <a href="{% url 'gestion_pedidos' %}">Gestionar pedidos</a>
+                    <a class="button" href="{% url 'gestion_pedidos' %}">Gestionar pedidos</a>
                 </article>
             {% endif %}
             {% if perms.social_abrazapinos.change_post or perms.social_abrazapinos.delete_post %}
-                <article>
+                <article class="feature">
                     <h2>Gestión de publicaciones</h2>
                     <p class="muted">Revisa la zona social y oculta, restaura o elimina publicaciones según tus permisos.</p>
-                    <a href="{% url 'gestion_publicaciones' %}">Gestionar publicaciones</a>
+                    <a class="button" href="{% url 'gestion_publicaciones' %}">Gestionar publicaciones</a>
                 </article>
             {% endif %}
         </section>
     </main>
+    <script src="{% static 'social_abrazapinos/js/theme_toggle.js' %}" defer></script>
 </body>
 </html>

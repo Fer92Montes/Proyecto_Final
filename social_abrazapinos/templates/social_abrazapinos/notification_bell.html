@@ -1,6 +1,6 @@
 {% if user.is_authenticated %}
     <!-- El contador refleja avisos pendientes de leer y enlaza a la bandeja privada. -->
-    <a href="{% url 'notificaciones' %}" aria-label="Notificaciones{% if notificaciones_no_leidas %}: {{ notificaciones_no_leidas }} sin leer{% endif %}" style="position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px;text-decoration:none;font-size:1.35rem;">
+    <a class="button notification-button" href="{% url 'notificaciones' %}" aria-label="Notificaciones{% if notificaciones_no_leidas %}: {{ notificaciones_no_leidas }} sin leer{% endif %}">
         <span aria-hidden="true">✉️</span>
         {% if notificaciones_no_leidas %}
             <span aria-hidden="true" style="position:absolute;top:-3px;right:-5px;min-width:19px;padding:2px 5px;border-radius:999px;background:#b42318;color:white;text-align:center;font:bold 12px Arial,sans-serif;">{{ notificaciones_no_leidas }}</span>

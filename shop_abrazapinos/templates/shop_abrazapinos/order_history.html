@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Mi historial de compras | Abrazapinos</title>
@@ -15,27 +16,43 @@
         .items li { padding: 4px 0; }
         a { display: inline-block; border-radius: 8px; padding: 10px 14px; background: #6b3f28; color: white; font-weight: bold; text-decoration: none; }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body>
-    <main>
+<body data-theme="light" data-app-section="shop">
+    <header class="topbar">
+        <div class="nav">
+            <div class="nav-brand-group">
+                <div class="brand"><a href="/">Abrazapinos</a></div>
+                <nav class="section-nav" aria-label="Secciones principales">
+                    <a href="{% url 'social_home' %}">Social</a>
+                    <a href="{% url 'shop_home' %}" aria-current="page">Tienda</a>
+                </nav>
+            </div>
+            <div class="nav-links">
+                {% include 'social_abrazapinos/notification_bell.html' %}
+                <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
+                {% include 'social_abrazapinos/account_menu.html' %}
+            </div>
+        </div>
+    </header>
+    <main class="container collection-page">
         <!-- La vista filtra todos los estados por el usuario autenticado y no acepta un propietario desde la URL. -->
-        <header>
+        <header class="page-heading">
             <div>
                 <h1>Mi historial de compras</h1>
                 <p class="muted">Todos tus pedidos, incluidos los pendientes y cancelados.</p>
             </div>
             <div class="actions">
-                {% include 'social_abrazapinos/notification_bell.html' %}
-                <a href="{% url 'profile' %}">Volver al perfil</a>
-                <a href="{% url 'shop_home' %}">Seguir comprando</a>
+                <a class="button secondary-button" href="{% url 'profile' %}">Volver al perfil</a>
+                <a class="button" href="{% url 'shop_home' %}">Seguir comprando</a>
             </div>
         </header>
         <!-- Cada tarjeta resume un pedido y enlaza su identificador a la vista privada de detalle. -->
         {% for pedido in pedidos %}
-            <article>
+            <article class="card">
                 <div class="order-heading">
                     <h2>Pedido #{{ pedido.pk }}</h2>
-                    <strong>{{ pedido.get_estado_display }}</strong>
+                    <strong class="order-status">{{ pedido.get_estado_display }}</strong>
                 </div>
                 <p class="muted">{{ pedido.creado_en|date:"d/m/Y H:i" }} · Total: {{ pedido.total|stringformat:".2f" }} €</p>
                 <!-- Las líneas conservan nombre, precio y talla históricos aunque el catálogo haya cambiado. -->
@@ -51,15 +68,38 @@
                 {% else %}
                     <p class="muted">Este pedido todavía no contiene productos.</p>
                 {% endif %}
-                <a href="{% url 'detalle_pedido' pedido.pk %}">Ver pedido completo</a>
+                <a class="button" href="{% url 'detalle_pedido' pedido.pk %}">Ver pedido completo</a>
             </article>
         {% empty %}
-            <article>
+            <article class="card empty-state">
                 <h2>Aún no tienes pedidos</h2>
                 <p>Cuando realices una compra, aparecerá aquí junto con su estado y sus detalles.</p>
-                <a href="{% url 'shop_home' %}">Explorar la tienda</a>
+                <a class="button" href="{% url 'shop_home' %}">Explorar la tienda</a>
             </article>
         {% endfor %}
     </main>
+    <script>
+        // Restaura la preferencia visual y mantiene accesible el nombre del control.
+        const themeToggle = document.getElementById('themeToggle');
+        const storedTheme = localStorage.getItem('theme');
+        document.body.setAttribute('data-theme', storedTheme === 'dark' ? 'dark' : 'light');
+
+        const actualizarControlTema = () => {
+            const modoOscuroActivo = document.body.getAttribute('data-theme') === 'dark';
+            themeToggle.textContent = modoOscuroActivo ? '☀️' : '🌙';
+            themeToggle.setAttribute(
+                'aria-label',
+                modoOscuroActivo ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro',
+            );
+        };
+
+        actualizarControlTema();
+        themeToggle.addEventListener('click', () => {
+            const nuevoTema = document.body.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            document.body.setAttribute('data-theme', nuevoTema);
+            localStorage.setItem('theme', nuevoTema);
+            actualizarControlTema();
+        });
+    </script>
 </body>
 </html>

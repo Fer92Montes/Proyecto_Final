@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Crear publicación</title>
@@ -132,6 +133,7 @@
             margin: 8px 0 0;
         }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
 <body data-theme="light">
     <!-- Este formulario reutiliza el mismo template para crear o editar una publicación según si existe un pk. -->
@@ -169,7 +171,7 @@
                 {% else %}
                     <button type="submit">Publicar</button>
                 {% endif %}
-                <a href="{% url 'social_home' %}">Cancelar</a>
+                <a class="button" href="{% url 'social_home' %}">Cancelar</a>
             </div>
         </form>
     </div>

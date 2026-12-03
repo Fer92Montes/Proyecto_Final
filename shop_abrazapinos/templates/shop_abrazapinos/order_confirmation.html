@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pedido confirmado | Abrazapinos</title>
@@ -24,14 +25,24 @@
         .total { border-bottom: 0; font-size: 1.2rem; font-weight: bold; }
         .button { display: inline-block; margin-top: 18px; padding: 11px 16px; border-radius: 8px; background: #245b43; color: white; text-decoration: none; font-weight: bold; }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body data-theme="light">
+<body data-theme="light" data-app-section="shop">
     <!-- La navegación ofrece salida al catálogo tras consultar el pedido registrado. -->
     <header class="topbar">
         <nav class="nav" aria-label="Navegación principal">
-            <a href="/">Abrazapinos</a>
-            <a href="{% url 'shop_home' %}">Volver a la tienda</a>
-            {% include 'social_abrazapinos/notification_bell.html' %}
+            <div class="nav-brand-group">
+                <div class="brand"><a href="/">Abrazapinos</a></div>
+                <nav class="section-nav" aria-label="Secciones principales">
+                    <a href="/social/">Social</a>
+                    <a href="{% url 'shop_home' %}" aria-current="page">Tienda</a>
+                </nav>
+            </div>
+            <div class="nav-links">
+                {% include 'social_abrazapinos/theme_toggle.html' %}
+                {% include 'social_abrazapinos/notification_bell.html' %}
+                {% include 'social_abrazapinos/account_menu.html' %}
+            </div>
         </nav>
     </header>
     <main>
@@ -62,5 +73,6 @@
         const savedTheme = localStorage.getItem('theme');
         document.body.setAttribute('data-theme', savedTheme === 'dark' ? 'dark' : 'light');
     </script>
+    <script src="{% static 'social_abrazapinos/js/theme_toggle.js' %}" defer></script>
 </body>
 </html>

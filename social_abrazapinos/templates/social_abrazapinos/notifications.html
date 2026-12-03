@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Notificaciones | Abrazapinos</title>
@@ -14,22 +15,24 @@
         .unread { border-left: 5px solid #1d5b3d; }
         a { display: inline-block; border-radius: 8px; padding: 10px 14px; background: #1d5b3d; color: white; font-weight: bold; text-decoration: none; }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body>
+<body data-theme="light">
     <main>
         <!-- La vista limita la bandeja al usuario autenticado y marca sus avisos leídos al abrirla. -->
-        <header>
+        <header class="card">
             <div>
                 <h1>Notificaciones</h1>
                 <p class="muted">Avisos sobre reacciones, pedidos, publicaciones y productos de tu carrito.</p>
             </div>
             <div>
+                {% include 'social_abrazapinos/theme_toggle.html' %}
                 {% include 'social_abrazapinos/notification_bell.html' %}
-                <a href="{% url 'social_home' %}">Volver a Social</a>
+                <a class="button" href="{% url 'social_home' %}">Volver a Social</a>
             </div>
         </header>
         {% for notificacion in notificaciones %}
-            <article {% if notificacion.leida %}class="read"{% else %}class="unread"{% endif %}>
+            <article class="notification card {% if notificacion.leida %}read{% else %}unread{% endif %}">
                 <div class="notification-heading">
                     <strong>{{ notificacion.get_tipo_display }}</strong>
                     <span class="muted">{{ notificacion.creada_en|date:"d/m/Y H:i" }}</span>
@@ -38,11 +41,12 @@
                 {% if notificacion.actor %}
                     <p class="muted">Usuario: {{ notificacion.actor.username }}</p>
                 {% endif %}
-                {% if notificacion.url %}<a href="{{ notificacion.url }}">Ver información</a>{% endif %}
+                {% if notificacion.url %}<a class="button" href="{{ notificacion.url }}">Ver información</a>{% endif %}
             </article>
         {% empty %}
             <article><p>No tienes notificaciones todavía.</p></article>
         {% endfor %}
     </main>
+    <script src="{% static 'social_abrazapinos/js/theme_toggle.js' %}" defer></script>
 </body>
 </html>

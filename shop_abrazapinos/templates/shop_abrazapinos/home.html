@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Abrazapinos Shop</title>
@@ -281,33 +282,26 @@
         .pagination a { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-decoration: none; background: var(--panel); }
         a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #d9903d; outline-offset: 3px; }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body data-theme="light">
+<body data-theme="light" data-app-section="shop">
     <!-- Cabecera común: navegación principal, acceso al resumen de sesión y autenticación. -->
     <!-- El nombre del club vuelve a comportarse como enlace a la portada principal para mantener la navegación constante. -->
     <header class="topbar">
         <div class="nav">
-            <div class="brand"><a href="/" style="color: white; text-decoration: none; font-weight: bold;">Abrazapinos</a></div>
+            <div class="nav-brand-group">
+                <div class="brand"><a href="/" style="color: white; text-decoration: none; font-weight: bold;">Abrazapinos</a></div>
+                <nav class="section-nav" aria-label="Secciones principales">
+                    <a href="/social/">Social</a>
+                    <a href="/shop/" aria-current="page">Tienda</a>
+                </nav>
+            </div>
             <div class="nav-links">
-                <a href="/social/">Social</a>
-                <a href="/shop/">Compraventa</a>
                 <!-- El contador y desplegable se reutilizan en las páginas de catálogo y detalle. -->
                 {% include 'shop_abrazapinos/cart_dropdown.html' %}
                 {% include 'social_abrazapinos/notification_bell.html' %}
                 <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
-                {% if user.is_authenticated %}
-                    <span>Hola, {{ user.username }}</span>
-                    <a href="{% url 'profile' %}">Mi perfil</a>
-                    <!-- El acceso lleva al listado separado de pedidos; cada registro abre su detalle completo. -->
-                    <a href="{% url 'historial_compras' %}">Mi historial de compras</a>
-                    {% if perms.social_abrazapinos.change_post or perms.social_abrazapinos.delete_post or perms.shop_abrazapinos.add_producto or perms.shop_abrazapinos.change_producto or perms.shop_abrazapinos.delete_producto or perms.shop_abrazapinos.view_pedido %}
-                        <a href="{% url 'administracion' %}">Administración</a>
-                    {% endif %}
-                    <a href="{% url 'logout' %}">Cerrar sesión</a>
-                {% else %}
-                    <a href="{% url 'login' %}">Iniciar sesión</a>
-                    <a href="{% url 'register' %}">Registro</a>
-                {% endif %}
+                {% include 'social_abrazapinos/account_menu.html' %}
             </div>
         </div>
     </header>
@@ -321,13 +315,15 @@
         {% endif %}
         <!-- Banner promocional del comercio con una llamada a la acción visual. -->
         <section class="hero">
-            <h1>Sección de compraventa</h1>
+            <h1>Tienda de Abrazapinos</h1>
             <p>Descubre productos, ofertas y artículos de la comunidad de Abrazapinos.</p>
-            <a href="/social/">Volver a la social</a>
-            {% if user.is_authenticated %}
-                <!-- Acceso directo desde la portada del catálogo al historial privado del comprador. -->
-                <p><a href="{% url 'historial_compras' %}">Consultar mi historial de compras</a></p>
-            {% endif %}
+            <div class="hero-actions">
+                <a href="/social/">Volver a Social</a>
+                {% if user.is_authenticated %}
+                    <!-- Acceso directo desde la portada del catálogo al historial privado del comprador. -->
+                    <a href="{% url 'historial_compras' %}">Consultar mi historial de compras</a>
+                {% endif %}
+            </div>
         </section>
 
         <!-- El filtro consulta nombre y descripción; el parámetro q se conserva en la URL. -->
@@ -362,7 +358,7 @@
                             <div class="stock stock--empty" role="status">Agotado</div>
                         {% endif %}
                         <div style="margin-top: 16px;">
-                            <a href="{% url 'detalle_producto' product.pk %}" style="display: inline-block; text-decoration:none; background: var(--primary); color: white; border-radius: 10px; padding: 10px 14px; font-weight: bold;">Ver detalle</a>
+                            <a class="button product-detail-button" href="{% url 'detalle_producto' product.pk %}">Ver detalle</a>
                         </div>
                         <!-- El mismo formulario de cantidad se comparte con la vista de detalle. -->
                         {% include 'shop_abrazapinos/quantity_control.html' with product=product %}

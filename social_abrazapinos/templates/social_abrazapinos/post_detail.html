@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ post.title }} | Abrazapinos</title>
@@ -254,18 +255,22 @@
             color: white;
         }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
 <body data-theme="light">
     <header class="topbar">
         <div class="nav">
-            <div class="brand"><a href="/" style="color: white; text-decoration: none; font-weight: bold;">Abrazapinos</a></div>
+            <div class="nav-brand-group">
+                <div class="brand"><a href="/" style="color: white; text-decoration: none; font-weight: bold;">Abrazapinos</a></div>
+                <nav class="section-nav" aria-label="Secciones principales">
+                    <a href="{% url 'social_home' %}" aria-current="page">Social</a>
+                    <a href="{% url 'shop_home' %}">Tienda</a>
+                </nav>
+            </div>
             <div class="nav-links">
-                <a href="{% url 'social_home' %}">Inicio</a>
-                <a href="{% url 'profile' %}">Mi perfil</a>
                 {% include 'social_abrazapinos/notification_bell.html' %}
-                <!-- El cierre de sesión solo aparece para una cuenta autenticada. -->
-                {% if user.is_authenticated %}<a href="{% url 'logout' %}">Cerrar sesión</a>{% endif %}
                 <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
+                {% include 'social_abrazapinos/account_menu.html' %}
             </div>
         </div>
     </header>
@@ -288,7 +293,7 @@
                     <form method="post" action="{% url 'alternar_me_gusta_publicacion' post.pk %}">
                         {% csrf_token %}
                         <input type="hidden" name="next" value="{{ request.get_full_path }}">
-                        <button type="submit" style="border:0;border-radius:8px;padding:10px 14px;background:var(--primary);color:white;font:inherit;font-weight:bold;cursor:pointer;">
+                        <button type="submit">
                             {% if post.usuario_ha_indicado_me_gusta %}♥ Te gusta{% else %}♡ Me gusta{% endif %} · {{ post.cantidad_me_gusta }}
                         </button>
                     </form>
@@ -296,7 +301,7 @@
                     <span aria-label="Me gusta">{{ post.cantidad_me_gusta }} ♥</span>
                 {% endif %}
                 {% if user.is_authenticated and user == post.author %}
-                    <a href="{% url 'editar_publicacion' post.pk %}">Editar publicación</a>
+                    <a class="button" href="{% url 'editar_publicacion' post.pk %}">Editar publicación</a>
                     <!-- Se abre un modal para confirmar la eliminación antes de enviar el formulario. -->
                     <button type="button" onclick="abrirConfirmacion()">Eliminar publicación</button>
                 {% endif %}

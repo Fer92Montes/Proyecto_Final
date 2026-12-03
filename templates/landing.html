@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Club MTT Abrazapinos</title>
@@ -207,21 +208,26 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body>
+<body data-theme="light">
     <div class="page">
         <div class="container">
             <!-- La cabecera muestra el nombre del club como enlace al inicio y dos accesos directos a social y tienda. -->
             <header class="topbar">
-                <div class="brand"><a class="brand-link" href="/">Abrazapinos</a></div>
-                <nav class="nav" aria-label="Navegación principal">
-                    <a href="/social/">Ir a Social</a>
-                    <a href="/shop/">Ir a la Tienda</a>
-                    {% include 'social_abrazapinos/notification_bell.html' %}
-                    {% if perms.social_abrazapinos.change_post or perms.social_abrazapinos.delete_post or perms.shop_abrazapinos.add_producto or perms.shop_abrazapinos.change_producto or perms.shop_abrazapinos.delete_producto or perms.shop_abrazapinos.view_pedido %}
-                        <a href="{% url 'administracion' %}">Administración</a>
-                    {% endif %}
-                </nav>
+                <div class="nav">
+                    <div class="nav-brand-group">
+                        <div class="brand"><a class="brand-link" href="/">Abrazapinos</a></div>
+                        <nav class="section-nav" aria-label="Secciones principales">
+                            <a href="/social/">Social</a>
+                            <a href="/shop/">Tienda</a>
+                        </nav>
+                    </div>
+                    <div class="nav-links">
+                        {% include 'social_abrazapinos/theme_toggle.html' %}
+                        {% include 'social_abrazapinos/account_menu.html' %}
+                    </div>
+                </div>
             </header>
 
             <!-- La sección principal guía al usuario hacia la acción principal del club: unirse o iniciar sesión. -->
@@ -254,11 +260,12 @@
 
                 <article class="feature">
                     <div class="tag">Tienda</div>
-                    <h3>Compraventa</h3>
+                    <h3>Tienda del club</h3>
                     <p>Descubre productos del club y artículos de ciclismo para mejorar cada salida.</p>
                 </article>
             </section>
         </div>
     </div>
+    <script src="{% static 'social_abrazapinos/js/theme_toggle.js' %}" defer></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Pedido #{{ pedido.pk }} | Abrazapinos</title>
@@ -15,16 +16,18 @@
         a { display: inline-block; border-radius: 8px; padding: 10px 14px; background: #6b3f28; color: white; font-weight: bold; text-decoration: none; }
         address { line-height: 1.6; font-style: normal; }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body>
+<body data-theme="light" data-app-section="shop">
     <main>
         <!-- La vista solo permite al propietario o al personal con permiso de lectura consultar la entrega. -->
         <section>
             {% include 'social_abrazapinos/notification_bell.html' %}
+            {% include 'social_abrazapinos/theme_toggle.html' %}
             {% if perms.shop_abrazapinos.view_pedido %}
-                <a href="{% url 'gestion_pedidos' %}">Volver a gestión de pedidos</a>
+                <a class="button" href="{% url 'gestion_pedidos' %}">Volver a gestión de pedidos</a>
             {% else %}
-                <a href="{% url 'profile' %}">Volver al perfil</a>
+                <a class="button" href="{% url 'profile' %}">Volver al perfil</a>
             {% endif %}
             <h1>Pedido #{{ pedido.pk }}</h1>
             <p><strong>Estado:</strong> {{ pedido.get_estado_display }}</p>
@@ -60,5 +63,6 @@
             </address>
         </section>
     </main>
+    <script src="{% static 'social_abrazapinos/js/theme_toggle.js' %}" defer></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Mis publicaciones | Abrazapinos Social</title>
@@ -17,21 +18,37 @@
         .hidden { color: #a83232; font-weight: bold; }
         form { display: inline; }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body>
-    <main>
+<body data-theme="light">
+    <header class="topbar">
+        <div class="nav">
+            <div class="nav-brand-group">
+                <div class="brand"><a href="/">Abrazapinos</a></div>
+                <nav class="section-nav" aria-label="Secciones principales">
+                    <a href="{% url 'social_home' %}" aria-current="page">Social</a>
+                    <a href="{% url 'shop_home' %}">Tienda</a>
+                </nav>
+            </div>
+            <div class="nav-links">
+                {% include 'social_abrazapinos/notification_bell.html' %}
+                <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
+                {% include 'social_abrazapinos/account_menu.html' %}
+            </div>
+        </div>
+    </header>
+    <main class="container collection-page">
         <!-- Esta vista privada recibe publicaciones del usuario autenticado, también las suspendidas por moderación. -->
-        <header>
+        <header class="page-heading">
             <div><h1>Mis publicaciones</h1><p class="muted">Tu historial personal de publicaciones.</p></div>
             <div class="actions">
-                {% include 'social_abrazapinos/notification_bell.html' %}
-                <a href="{% url 'profile' %}">Volver al perfil</a>
-                <a href="{% url 'create_post' %}">Crear publicación</a>
+                <a class="button secondary-button" href="{% url 'profile' %}">Volver al perfil</a>
+                <a class="button" href="{% url 'create_post' %}">Crear publicación</a>
             </div>
         </header>
         <!-- La página da acceso directo a creación, consulta, edición y borrado de publicaciones propias. -->
         {% for post in posts %}
-            <article>
+            <article class="card">
                 <div class="post-heading">
                     <h2>{{ post.title }}</h2>
                     {% if post.is_hidden %}<span class="hidden">Oculta por moderación</span>{% endif %}
@@ -41,8 +58,8 @@
                 <p>{{ post.content }}</p>
                 <div class="actions">
                     <!-- Una publicación oculta no tiene detalle público, pero el autor aún puede editarla o borrarla. -->
-                    {% if not post.is_hidden %}<a href="{% url 'detalle_publicacion' post.pk %}">Ver publicación</a>{% endif %}
-                    <a href="{% url 'editar_publicacion' post.pk %}">Editar</a>
+                    {% if not post.is_hidden %}<a class="button secondary-button" href="{% url 'detalle_publicacion' post.pk %}">Ver publicación</a>{% endif %}
+                    <a class="button" href="{% url 'editar_publicacion' post.pk %}">Editar</a>
                     <!-- El método POST y el token CSRF protegen el borrado de la publicación del propietario. -->
                     <form method="post" action="{% url 'eliminar_publicacion' post.pk %}" onsubmit="return confirm('¿Eliminar esta publicación?');">
                         {% csrf_token %}
@@ -51,8 +68,31 @@
                 </div>
             </article>
         {% empty %}
-            <article><p>Aún no has publicado nada.</p></article>
+            <article class="card empty-state"><p>Aún no has publicado nada.</p></article>
         {% endfor %}
     </main>
+    <script>
+        // Restaura la preferencia visual y mantiene accesible el nombre del control.
+        const themeToggle = document.getElementById('themeToggle');
+        const storedTheme = localStorage.getItem('theme');
+        document.body.setAttribute('data-theme', storedTheme === 'dark' ? 'dark' : 'light');
+
+        const actualizarControlTema = () => {
+            const modoOscuroActivo = document.body.getAttribute('data-theme') === 'dark';
+            themeToggle.textContent = modoOscuroActivo ? '☀️' : '🌙';
+            themeToggle.setAttribute(
+                'aria-label',
+                modoOscuroActivo ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro',
+            );
+        };
+
+        actualizarControlTema();
+        themeToggle.addEventListener('click', () => {
+            const nuevoTema = document.body.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            document.body.setAttribute('data-theme', nuevoTema);
+            localStorage.setItem('theme', nuevoTema);
+            actualizarControlTema();
+        });
+    </script>
 </body>
 </html>

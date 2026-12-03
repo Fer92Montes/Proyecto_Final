@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Editar perfil</title>
@@ -149,6 +150,7 @@
             margin: 28px 0;
         }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
 <body data-theme="light">
     <!-- Pantalla de edición para actualizar datos, bio y contraseña del usuario. -->
@@ -179,7 +181,7 @@
 
             <div class="full actions">
                 <button type="submit" name="profile_submit">Guardar perfil</button>
-                <a href="{% url 'profile' %}">Cancelar</a>
+                <a class="button" href="{% url 'profile' %}">Cancelar</a>
             </div>
         </form>
 

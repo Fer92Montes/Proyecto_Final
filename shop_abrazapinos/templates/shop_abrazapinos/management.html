@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Gestionar productos | Abrazapinos</title>
@@ -22,16 +23,18 @@
         .search-actions { display: flex; gap: 8px; flex-wrap: wrap; }
         .search-actions .clear-search { background: #806b5c; }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body>
+<body data-theme="light" data-app-section="shop">
     <main>
         <!-- Los permisos de alta, cambio y borrado se pasan por separado para ocultar acciones no autorizadas. -->
-        <header>
+        <header class="card">
             <div><h1>Gestionar productos</h1><p class="muted">Administra precios, existencias, descripciones e imágenes.</p></div>
             <div class="actions">
+                {% include 'social_abrazapinos/theme_toggle.html' %}
                 {% include 'social_abrazapinos/notification_bell.html' %}
-                <a href="{% url 'administracion' %}">Volver a Administración</a>
-                {% if can_add_product %}<a href="{% url 'crear_producto' %}?next={{ url_actual|urlencode }}">Añadir producto</a>{% endif %}
+                <a class="button" href="{% url 'administracion' %}">Volver a Administración</a>
+                {% if can_add_product %}<a class="button" href="{% url 'crear_producto' %}?next={{ url_actual|urlencode }}">Añadir producto</a>{% endif %}
             </div>
         </header>
         {% if messages %}
@@ -62,15 +65,15 @@
         </section>
         <!-- El catálogo de gestión muestra stock y requisito de talla para facilitar el mantenimiento. -->
         {% for product in products %}
-            <article class="product-row">
+            <article class="product-row card">
                 {% if product.image %}<img src="{{ product.image.url }}" alt="">{% endif %}
                 <div>
                     <h2>{{ product.name }}</h2>
                     <p class="muted">{{ product.price|stringformat:".2f" }} € · Stock: {{ product.stock }}{% if product.requires_size %} · Requiere talla{% endif %}</p>
                 </div>
                 <div class="actions">
-                    <a href="{% url 'detalle_producto' product.pk %}">Ver producto</a>
-                    {% if can_change_product %}<a href="{% url 'editar_producto' product.pk %}?next={{ url_actual|urlencode }}">Editar</a>{% endif %}
+                    <a class="button" href="{% url 'detalle_producto' product.pk %}">Ver producto</a>
+                    {% if can_change_product %}<a class="button" href="{% url 'editar_producto' product.pk %}?next={{ url_actual|urlencode }}">Editar</a>{% endif %}
                     {% if can_delete_product %}
                         <!-- El endpoint elimina por POST y conserva productos protegidos por pedidos existentes. -->
                         <form method="post" action="{% url 'eliminar_producto' product.pk %}" onsubmit="return confirm('¿Eliminar este producto definitivamente?');">
@@ -82,7 +85,7 @@
                 </div>
             </article>
         {% empty %}
-            <article>
+            <article class="card">
                 {% if search_query %}
                     <p>No se encontraron productos que coincidan con la búsqueda.</p>
                 {% else %}
@@ -91,5 +94,6 @@
             </article>
         {% endfor %}
     </main>
+    <script src="{% static 'social_abrazapinos/js/theme_toggle.js' %}" defer></script>
 </body>
 </html>

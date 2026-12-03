@@ -1,0 +1,18 @@
+{% if user.is_authenticated %}
+    <details class="account-menu">
+        <summary>Mi cuenta <span aria-hidden="true">⌄</span></summary>
+        <div class="account-popover">
+            <p class="account-label">Sesión iniciada como <strong>{{ user.username }}</strong></p>
+            <a href="{% url 'profile' %}">Mi perfil</a>
+            <a href="{% url 'mis_publicaciones' %}">Mis publicaciones</a>
+            <a href="{% url 'historial_compras' %}">Mi historial de compras</a>
+            {% if perms.social_abrazapinos.change_post or perms.social_abrazapinos.delete_post or perms.shop_abrazapinos.add_producto or perms.shop_abrazapinos.change_producto or perms.shop_abrazapinos.delete_producto or perms.shop_abrazapinos.view_pedido %}
+                <a href="{% url 'administracion' %}">Administración</a>
+            {% endif %}
+            <a href="{% url 'logout' %}">Cerrar sesión</a>
+        </div>
+    </details>
+{% else %}
+    <a href="{% url 'login' %}">Iniciar sesión</a>
+    <a href="{% url 'register' %}">Registro</a>
+{% endif %}

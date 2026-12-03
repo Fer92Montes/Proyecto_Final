@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Mi perfil</title>
@@ -189,6 +190,7 @@
             color: var(--muted);
         }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
 <body data-theme="light">
     <!-- Esta vista requiere sesión activa y renderiza el perfil privado con los datos, amistades y publicaciones del usuario. -->
@@ -200,9 +202,9 @@
             </div>
             <div class="actions">
                 <a href="{% url 'social_home' %}" class="secondary">Volver a la social</a>
-                <a href="{% url 'edit_profile' %}">Editar perfil</a>
-                <a href="{% url 'mis_publicaciones' %}">Mis publicaciones</a>
-                <a href="{% url 'shop_home' %}">Tienda</a>
+                <a class="button" href="{% url 'edit_profile' %}">Editar perfil</a>
+                <a class="button" href="{% url 'mis_publicaciones' %}">Mis publicaciones</a>
+                <a class="button" href="{% url 'shop_home' %}">Tienda</a>
                 {% include 'social_abrazapinos/notification_bell.html' %}
                 <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
             </div>
@@ -267,14 +269,14 @@
             <h3>Mis publicaciones</h3>
             <p>Consulta todas tus publicaciones, incluidas las ocultas por moderación, desde tu historial.</p>
             <!-- La página de historial se encarga de filtrar por usuario autenticado y habilitar acciones de autor. -->
-            <a href="{% url 'mis_publicaciones' %}">Ver mis publicaciones</a>
+            <a class="button" href="{% url 'mis_publicaciones' %}">Ver mis publicaciones</a>
         </div>
 
         <div class="card section-block">
             <h3>Historial de compras</h3>
             <p>Consulta todos tus pedidos y abre cada uno para ver sus detalles.</p>
             <!-- El historial completo vive en la aplicación de tienda; cada pedido se valida contra su propietario. -->
-            <a href="{% url 'historial_compras' %}">Ver mi historial de compras</a>
+            <a class="button" href="{% url 'historial_compras' %}">Ver mi historial de compras</a>
         </div>
 
         <p style="margin-top: 22px;"><a href="{% url 'logout' %}" class="logout-link">Cerrar sesión</a></p>

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+    {% load static %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ product.name }} | Abrazapinos Shop</title>
@@ -214,20 +215,25 @@
         .add-to-cart:disabled { opacity: .55; cursor: not-allowed; }
         .messages { margin-bottom: 20px; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
     </style>
+    <link rel="stylesheet" href="{% static 'social_abrazapinos/css/identidad.css' %}">
 </head>
-<body data-theme="light">
+<body data-theme="light" data-app-section="shop">
     <!-- La vista detalle recibe un producto concreto por su pk y renderiza toda su información. -->
     <header class="topbar">
         <div class="nav">
-            <div class="brand"><a href="/" style="color: white; text-decoration: none; font-weight: bold;">Abrazapinos</a></div>
+            <div class="nav-brand-group">
+                <div class="brand"><a href="/" style="color: white; text-decoration: none; font-weight: bold;">Abrazapinos</a></div>
+                <nav class="section-nav" aria-label="Secciones principales">
+                    <a href="/social/">Social</a>
+                    <a href="{% url 'shop_home' %}" aria-current="page">Tienda</a>
+                </nav>
+            </div>
             <div class="nav-links">
-                <a href="/social/">Social</a>
-                <a href="{% url 'shop_home' %}">Tienda</a>
                 <!-- Incluye el mismo resumen de compra que aparece en el catálogo. -->
                 {% include 'shop_abrazapinos/cart_dropdown.html' %}
                 {% include 'social_abrazapinos/notification_bell.html' %}
-                {% if user.is_authenticated %}<a href="{% url 'logout' %}">Cerrar sesión</a>{% endif %}
                 <button class="theme-toggle" id="themeToggle" type="button" aria-label="Cambiar a modo oscuro">🌙</button>
+                {% include 'social_abrazapinos/account_menu.html' %}
             </div>
         </div>
     </header>
@@ -253,7 +259,7 @@
             <div class="price">{{ product.price|stringformat:".2f" }} €</div>
             <div class="description">{{ product.description }}</div>
             <div class="actions">
-                <a href="{% url 'shop_home' %}">Volver a la tienda</a>
+                <a class="button" href="{% url 'shop_home' %}">Volver a la tienda</a>
                 <!-- Reutiliza el formulario de compra para mantener idénticas validaciones y límites. -->
                 {% include 'shop_abrazapinos/quantity_control.html' with product=product %}
             </div>
