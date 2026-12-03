@@ -26,6 +26,7 @@
             <!-- La codificación multipart transporta el archivo; el ModelForm valida también precio y stock. -->
             <form method="post" enctype="multipart/form-data">
                 {% csrf_token %}
+                <input type="hidden" name="next" value="{{ url_siguiente }}">
                 {{ form.as_p }}
                 <div>
                     <button type="submit">Guardar producto</button>

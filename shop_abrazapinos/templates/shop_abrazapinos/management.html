@@ -15,6 +15,12 @@
         button.danger { background: #a83232; }
         .messages { padding: 10px 14px; background: white; border-radius: 8px; }
         .muted { color: #6f5849; }
+        .search-panel { background: white; border: 1px solid #e5d7ca; border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+        .search-form { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; }
+        .search-form label { display: grid; flex: 1 1 260px; gap: 6px; font-weight: bold; }
+        .search-form input { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #cbb9a8; border-radius: 7px; font: inherit; }
+        .search-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        .search-actions .clear-search { background: #806b5c; }
     </style>
 </head>
 <body>
@@ -25,12 +31,35 @@
             <div class="actions">
                 {% include 'social_abrazapinos/notification_bell.html' %}
                 <a href="{% url 'administracion' %}">Volver a Administración</a>
-                {% if can_add_product %}<a href="{% url 'crear_producto' %}">Añadir producto</a>{% endif %}
+                {% if can_add_product %}<a href="{% url 'crear_producto' %}?next={{ url_actual|urlencode }}">Añadir producto</a>{% endif %}
             </div>
         </header>
         {% if messages %}
             <div class="messages" role="status">{% for message in messages %}<p>{{ message }}</p>{% endfor %}</div>
         {% endif %}
+        <!-- La búsqueda GET localiza coincidencias en el nombre y la descripción y puede compartirse por URL. -->
+        <section class="search-panel" aria-labelledby="product-search-heading">
+            <h2 id="product-search-heading">Buscar productos</h2>
+            <form method="get" class="search-form" role="search">
+                <label for="product-search">
+                    Nombre o descripción
+                    <input
+                        id="product-search"
+                        type="search"
+                        name="q"
+                        value="{{ search_query }}"
+                        placeholder="Escribe el nombre o la descripción"
+                    >
+                </label>
+                <div class="search-actions">
+                    <button type="submit">Buscar</button>
+                    {% if search_query %}<a class="clear-search" href="{% url 'gestion_productos' %}">Limpiar</a>{% endif %}
+                </div>
+            </form>
+            <p class="muted" role="status">
+                {% if search_query %}{{ result_count }} resultado(s) para «{{ search_query }}»{% else %}{{ result_count }} producto(s) en el catálogo{% endif %}
+            </p>
+        </section>
         <!-- El catálogo de gestión muestra stock y requisito de talla para facilitar el mantenimiento. -->
         {% for product in products %}
             <article class="product-row">
@@ -41,18 +70,25 @@
                 </div>
                 <div class="actions">
                     <a href="{% url 'detalle_producto' product.pk %}">Ver producto</a>
-                    {% if can_change_product %}<a href="{% url 'editar_producto' product.pk %}">Editar</a>{% endif %}
+                    {% if can_change_product %}<a href="{% url 'editar_producto' product.pk %}?next={{ url_actual|urlencode }}">Editar</a>{% endif %}
                     {% if can_delete_product %}
                         <!-- El endpoint elimina por POST y conserva productos protegidos por pedidos existentes. -->
                         <form method="post" action="{% url 'eliminar_producto' product.pk %}" onsubmit="return confirm('¿Eliminar este producto definitivamente?');">
                             {% csrf_token %}
+                            <input type="hidden" name="next" value="{{ url_actual }}">
                             <button class="danger" type="submit">Eliminar</button>
                         </form>
                     {% endif %}
                 </div>
             </article>
         {% empty %}
-            <article><p>Aún no hay productos en el catálogo.</p></article>
+            <article>
+                {% if search_query %}
+                    <p>No se encontraron productos que coincidan con la búsqueda.</p>
+                {% else %}
+                    <p>Aún no hay productos en el catálogo.</p>
+                {% endif %}
+            </article>
         {% endfor %}
     </main>
 </body>

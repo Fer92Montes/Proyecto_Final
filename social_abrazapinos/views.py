@@ -20,6 +20,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.dateparse import parse_date
 from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView
@@ -118,14 +119,56 @@ class VistaGestionPublicaciones(LoginRequiredMixin, UserPassesTestMixin, Templat
         )
 
     def get_context_data(self, **kwargs):
-        """Entrega autores y permisos individuales para pintar solo acciones permitidas.
+        """Filtra publicaciones y entrega valores y permisos para el panel.
 
         El indicador de publicación en Instagram solo controla la interfaz; la vista
         que ejecuta la acción vuelve a exigir el permiso en el servidor.
         """
         contexto = super().get_context_data(**kwargs)
+        parametros = self.request.GET
+        titulo = parametros.get('titulo', '').strip()
+        usuario = parametros.get('usuario', '').strip()
+        solo_con_imagen = parametros.get('con_imagen') == 'si'
+        fecha_desde_texto = parametros.get('fecha_desde', '').strip()
+        fecha_hasta_texto = parametros.get('fecha_hasta', '').strip()
+
+        # Los filtros se aplican al QuerySet antes de enviarlo a la plantilla para
+        # que título, autor, imagen y fechas se resuelvan directamente en la base de datos.
+        publicaciones = Post.objects.select_related('author').all()
+        if titulo:
+            publicaciones = publicaciones.filter(title__icontains=titulo)
+        if usuario:
+            publicaciones = publicaciones.filter(author__username__icontains=usuario)
+        if solo_con_imagen:
+            publicaciones = publicaciones.exclude(image='')
+
+        # parse_date impide que una fecha manipulada provoque errores del ORM;
+        # los límites __date__gte y __date__lte incluyen ambos días indicados.
+        fecha_desde = parse_date(fecha_desde_texto) if fecha_desde_texto else None
+        fecha_hasta = parse_date(fecha_hasta_texto) if fecha_hasta_texto else None
+        errores_filtro = []
+        if fecha_desde_texto and fecha_desde is None:
+            errores_filtro.append('La fecha inicial no tiene un formato válido.')
+        if fecha_hasta_texto and fecha_hasta is None:
+            errores_filtro.append('La fecha final no tiene un formato válido.')
+        if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
+            errores_filtro.append('La fecha inicial no puede ser posterior a la fecha final.')
+        elif not errores_filtro:
+            if fecha_desde:
+                publicaciones = publicaciones.filter(created_at__date__gte=fecha_desde)
+            if fecha_hasta:
+                publicaciones = publicaciones.filter(created_at__date__lte=fecha_hasta)
+
         contexto.update({
-            'publicaciones': Post.objects.select_related('author').all(),
+            'publicaciones': publicaciones,
+            'cantidad_publicaciones': publicaciones.count(),
+            'titulo_filtro': titulo,
+            'usuario_filtro': usuario,
+            'solo_con_imagen': solo_con_imagen,
+            'fecha_desde_filtro': fecha_desde_texto,
+            'fecha_hasta_filtro': fecha_hasta_texto,
+            'errores_filtro': errores_filtro,
+            'url_actual': self.request.get_full_path(),
             'puede_moderar_publicaciones': self.request.user.has_perm(
                 'social_abrazapinos.change_post'
             ),
@@ -137,6 +180,21 @@ class VistaGestionPublicaciones(LoginRequiredMixin, UserPassesTestMixin, Templat
             ),
         })
         return contexto
+
+
+def _redirigir_a_gestion_publicaciones(request):
+    """Vuelve a la lista filtrada solo si el destino es la ruta de gestión local."""
+    destino = request.POST.get('next', '')
+    if (
+        url_has_allowed_host_and_scheme(
+            destino,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        )
+        and urlparse(destino).path == reverse('gestion_publicaciones')
+    ):
+        return redirect(destino)
+    return redirect('gestion_publicaciones')
 
 
 class ErrorPublicacionInstagram(Exception):
@@ -257,7 +315,7 @@ def compartir_publicacion_instagram(request, pk):
     publicacion = get_object_or_404(Post, pk=pk)
     if not publicacion.image:
         messages.error(request, 'No se puede compartir: la publicación no tiene imagen.')
-        return redirect('gestion_publicaciones')
+        return _redirigir_a_gestion_publicaciones(request)
 
     # En producción solo se acepta el token por HTTPS; DEBUG mantiene el flujo
     # disponible para pruebas locales, donde el servidor se ejecuta en localhost.
@@ -266,7 +324,7 @@ def compartir_publicacion_instagram(request, pk):
             request,
             'La conexión debe usar HTTPS para enviar de forma segura las credenciales de Meta.',
         )
-        return redirect('gestion_publicaciones')
+        return _redirigir_a_gestion_publicaciones(request)
 
     # El identificador de cuenta de Meta es numérico; ambos valores viven solo
     # durante esta petición y se pasan directamente al cliente HTTP de Graph API.
@@ -277,7 +335,7 @@ def compartir_publicacion_instagram(request, pk):
             request,
             'Introduce un ID de cuenta numérico y un token de acceso válido de Meta.',
         )
-        return redirect('gestion_publicaciones')
+        return _redirigir_a_gestion_publicaciones(request)
 
     try:
         # La imagen debe ser públicamente accesible para que Meta pueda descargarla.
@@ -303,10 +361,10 @@ def compartir_publicacion_instagram(request, pk):
     except ErrorPublicacionInstagram as error:
         # Se comunica el fallo al administrador sin simular una publicación correcta.
         messages.error(request, f'No se pudo compartir en Instagram: {error}')
-        return redirect('gestion_publicaciones')
+        return _redirigir_a_gestion_publicaciones(request)
 
     messages.success(request, 'La publicación con imagen se ha compartido en Instagram.')
-    return redirect('gestion_publicaciones')
+    return _redirigir_a_gestion_publicaciones(request)
 
 
 @login_required(login_url='login')
@@ -328,10 +386,10 @@ def moderar_publicacion(request, pk):
         mensaje = 'La publicación vuelve a estar visible.'
     else:
         messages.error(request, 'La acción de moderación no es válida.')
-        return redirect('gestion_publicaciones')
+        return _redirigir_a_gestion_publicaciones(request)
     publicacion.save(update_fields=['is_hidden'])
     messages.success(request, mensaje)
-    return redirect('gestion_publicaciones')
+    return _redirigir_a_gestion_publicaciones(request)
 
 
 @login_required(login_url='login')
@@ -347,7 +405,7 @@ def eliminar_publicacion_admin(request, pk):
     notificar_publicacion_eliminada(publicacion, request.user)
     publicacion.delete()
     messages.success(request, 'La publicación se ha eliminado.')
-    return redirect('gestion_publicaciones')
+    return _redirigir_a_gestion_publicaciones(request)
 
 
 class VistaPerfilUsuario(MixinRequiereAutenticacion, MixinContextoPerfil, TemplateView):

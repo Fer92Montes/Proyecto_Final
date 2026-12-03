@@ -1,5 +1,6 @@
 """Pruebas del comportamiento social principal de la aplicación."""
 
+from datetime import timedelta
 from io import BytesIO
 import tempfile
 from unittest.mock import patch
@@ -8,6 +9,7 @@ from django.contrib.auth.models import Permission, User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image
 
 from shop_abrazapinos.models import LineaPedido, Pedido, Producto
@@ -475,6 +477,86 @@ class PruebasAppSocial(TestCase):
         self.assertContains(respuesta, 'name="token_acceso"')
         self.assertContains(respuesta, 'type="password"')
         self.assertContains(respuesta, 'no se guardarán')
+
+    def test_gestion_publicaciones_filtra_por_titulo_usuario_imagen_y_fechas(self):
+        """Combina filtros del panel, aplica rango de fechas y conserva la URL al moderar."""
+        coincidencia = Post.objects.create(
+            author=self.user,
+            title='Ruta nocturna',
+            content='Publicación con imagen.',
+            image='publicaciones/ruta.jpg',
+        )
+        Post.objects.create(
+            author=self.user,
+            title='Ruta sin imagen',
+            content='No debe coincidir con el filtro de imagen.',
+        )
+        Post.objects.create(
+            author=self.friend,
+            title='Ruta nocturna de Luis',
+            content='No debe coincidir con el filtro de usuario.',
+            image='publicaciones/luis.jpg',
+        )
+        publicacion_antigua = Post.objects.create(
+            author=self.user,
+            title='Ruta antigua',
+            content='No debe coincidir con el rango de fechas.',
+            image='publicaciones/antigua.jpg',
+        )
+        Post.objects.filter(pk=publicacion_antigua.pk).update(
+            created_at=timezone.now() - timedelta(days=2),
+        )
+        administrador = User.objects.create_superuser(
+            username='admin_filtros',
+            email='filtros@example.com',
+            password='ClaveSegura123!',
+        )
+        self.client.force_login(administrador)
+        fecha_hoy = timezone.localdate().isoformat()
+        parametros = {
+            'titulo': 'Ruta',
+            'usuario': self.user.username,
+            'con_imagen': 'si',
+            'fecha_desde': fecha_hoy,
+            'fecha_hasta': fecha_hoy,
+        }
+
+        respuesta = self.client.get(reverse('gestion_publicaciones'), parametros)
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, coincidencia.title)
+        self.assertNotContains(respuesta, 'Ruta sin imagen')
+        self.assertNotContains(respuesta, 'Ruta nocturna de Luis')
+        self.assertNotContains(respuesta, 'Ruta antigua')
+        self.assertEqual(respuesta.context['cantidad_publicaciones'], 1)
+        self.assertTrue(respuesta.context['solo_con_imagen'])
+
+        url_filtrada = respuesta.wsgi_request.get_full_path()
+        respuesta_moderar = self.client.post(
+            reverse('moderar_publicacion', args=[coincidencia.pk]),
+            {'action': 'hide', 'next': url_filtrada},
+        )
+
+        self.assertRedirects(respuesta_moderar, url_filtrada)
+        coincidencia.refresh_from_db()
+        self.assertTrue(coincidencia.is_hidden)
+
+    def test_gestion_publicaciones_informa_de_fechas_invalidas_sin_error_500(self):
+        """Una fecha manipulada en la URL produce un aviso y no rompe el panel."""
+        administrador = User.objects.create_superuser(
+            username='admin_fecha_invalida',
+            email='fecha@example.com',
+            password='ClaveSegura123!',
+        )
+        self.client.force_login(administrador)
+
+        respuesta = self.client.get(
+            reverse('gestion_publicaciones'),
+            {'fecha_desde': 'fecha-invalida'},
+        )
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'La fecha inicial no tiene un formato válido.')
 
     def test_feed_social_pagina_seis_publicaciones_y_conserva_busqueda(self):
         """Comprueba seis publicaciones por página y retención de q entre páginas."""

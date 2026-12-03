@@ -3,6 +3,7 @@
 import logging
 from datetime import timedelta
 from decimal import Decimal
+from urllib.parse import urlparse
 
 import stripe
 from django.contrib import messages
@@ -53,15 +54,40 @@ class VistaGestionProductos(LoginRequiredMixin, UserPassesTestMixin, TemplateVie
         ))
 
     def get_context_data(self, **kwargs):
-        """Añade productos y permisos individuales para condicionar las acciones."""
+        """Busca en nombre o descripción y añade permisos individuales del catálogo."""
         contexto = super().get_context_data(**kwargs)
+        busqueda = self.request.GET.get('q', '').strip()
+        productos = Producto.objects.all()
+        if busqueda:
+            # La búsqueda usa un único término sobre los dos campos descriptivos del catálogo.
+            productos = productos.filter(
+                Q(name__icontains=busqueda) | Q(description__icontains=busqueda)
+            )
         contexto.update({
-            'products': Producto.objects.all(),
+            'products': productos,
+            'search_query': busqueda,
+            'result_count': productos.count(),
+            'url_actual': self.request.get_full_path(),
             'can_add_product': self.request.user.has_perm(PERMISO_PRODUCTO_ADD),
             'can_change_product': self.request.user.has_perm(PERMISO_PRODUCTO_CHANGE),
             'can_delete_product': self.request.user.has_perm(PERMISO_PRODUCTO_DELETE),
         })
         return contexto
+
+
+def _redirigir_a_gestion_productos(request):
+    """Conserva una búsqueda solo si el destino es la gestión local de productos."""
+    destino = request.POST.get('next', '')
+    if (
+        url_has_allowed_host_and_scheme(
+            destino,
+            allowed_hosts={request.get_host()},
+            require_https=request.is_secure(),
+        )
+        and urlparse(destino).path == reverse('gestion_productos')
+    ):
+        return redirect(destino)
+    return redirect('gestion_productos')
 
 
 class VistaGestionPedidos(LoginRequiredMixin, UserPassesTestMixin, TemplateView):
@@ -121,12 +147,18 @@ def crear_producto(request):
         if formulario.is_valid():
             producto = formulario.save()
             messages.success(request, f'El producto «{producto.name}» se ha creado.')
-            return redirect('gestion_productos')
+            return _redirigir_a_gestion_productos(request)
     else:
         formulario = FormularioProducto()
+    url_siguiente = (
+        request.POST.get('next', '')
+        if request.method == 'POST'
+        else request.GET.get('next', '')
+    )
     return render(request, 'shop_abrazapinos/product_form.html', {
         'form': formulario,
         'page_title': 'Añadir producto',
+        'url_siguiente': url_siguiente,
     })
 
 
@@ -147,13 +179,19 @@ def editar_producto(request, pk):
             if imagen_anterior and imagen_anterior != producto.image.name:
                 default_storage.delete(imagen_anterior)
             messages.success(request, f'El producto «{producto.name}» se ha actualizado.')
-            return redirect('gestion_productos')
+            return _redirigir_a_gestion_productos(request)
     else:
         formulario = FormularioProducto(instance=producto)
+    url_siguiente = (
+        request.POST.get('next', '')
+        if request.method == 'POST'
+        else request.GET.get('next', '')
+    )
     return render(request, 'shop_abrazapinos/product_form.html', {
         'form': formulario,
         'product': producto,
         'page_title': 'Editar producto',
+        'url_siguiente': url_siguiente,
     })
 
 
@@ -180,7 +218,7 @@ def eliminar_producto(request, pk):
         if imagen:
             default_storage.delete(imagen)
         messages.success(request, f'El producto «{nombre}» se ha eliminado.')
-    return redirect('gestion_productos')
+    return _redirigir_a_gestion_productos(request)
 
 
 def _cliente_stripe():

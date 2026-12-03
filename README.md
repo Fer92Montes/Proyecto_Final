@@ -22,11 +22,13 @@ Crear una plataforma web para una comunidad de bikers donde puedan:
 - Creación, edición y eliminación de publicaciones
 - Vista detallada de cada publicación
 - Perfil público de otros usuarios con enlaces directos
+- Administración de publicaciones con búsqueda por título y usuario, filtros por imagen y rango de fechas, y acciones de moderación
 
 ### Tienda
 - Catálogo de productos
 - Detalle individual por producto
 - Información de precio, stock y descripción
+- Gestión administrativa de productos con búsqueda por nombre o descripción
 - Carrito de compra con edición de cantidades y validación de existencias
 - Checkout alojado de Stripe para pagos con tarjeta
 - Pedidos confirmados mediante webhook firmado de Stripe

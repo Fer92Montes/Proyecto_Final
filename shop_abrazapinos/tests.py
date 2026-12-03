@@ -440,6 +440,64 @@ class PruebasCarrito(TestCase):
 			self.assertEqual(respuesta_eliminar.status_code, 302)
 			self.assertFalse(Producto.objects.filter(pk=producto.pk).exists())
 
+	def test_gestion_productos_busca_por_nombre_o_descripcion_y_conserva_filtro(self):
+		"""La gestión encuentra productos en ambos campos y mantiene la búsqueda al borrar."""
+		producto = Producto.objects.create(
+			name='Casco integral',
+			description='Protección para bicicleta de montaña.',
+			price=Decimal('59.90'),
+			stock=4,
+		)
+		Producto.objects.create(
+			name='Luz delantera',
+			description='Iluminación para rutas nocturnas.',
+			price=Decimal('18.00'),
+			stock=6,
+		)
+		administrador = User.objects.create_superuser(
+			username='admin_busqueda_catalogo',
+			email='busqueda-catalogo@example.com',
+			password='ClaveSegura123!',
+		)
+		self.client.force_login(administrador)
+
+		respuesta_nombre = self.client.get(reverse('gestion_productos'), {'q': 'CASCO'})
+		self.assertContains(respuesta_nombre, 'Casco integral')
+		self.assertNotContains(respuesta_nombre, 'Luz delantera')
+		self.assertEqual(respuesta_nombre.context['result_count'], 1)
+
+		respuesta_descripcion = self.client.get(
+			reverse('gestion_productos'),
+			{'q': 'bicicleta'},
+		)
+		self.assertContains(respuesta_descripcion, 'Casco integral')
+		self.assertEqual(respuesta_descripcion.context['search_query'], 'bicicleta')
+
+		destino_filtrado = respuesta_nombre.wsgi_request.get_full_path()
+		respuesta_formulario = self.client.get(
+			reverse('editar_producto', args=[producto.pk]),
+			{'next': destino_filtrado},
+		)
+		self.assertContains(respuesta_formulario, 'name="next"')
+		respuesta_editar = self.client.post(
+			reverse('editar_producto', args=[producto.pk]),
+			{
+				'name': 'Casco integral',
+				'description': 'Protección actualizada para bicicleta.',
+				'price': '59.90',
+				'stock': '4',
+				'next': destino_filtrado,
+			},
+		)
+		self.assertRedirects(respuesta_editar, destino_filtrado)
+
+		respuesta_eliminar = self.client.post(
+			reverse('eliminar_producto', args=[producto.pk]),
+			{'next': destino_filtrado},
+		)
+		self.assertRedirects(respuesta_eliminar, destino_filtrado)
+		self.assertFalse(Producto.objects.filter(pk=producto.pk).exists())
+
 	def test_gestion_de_productos_desde_la_tienda_requiere_permisos(self):
 		"""El acceso se centraliza en Administración y la gestión mantiene permisos."""
 		self.assertNotContains(self.client.get(reverse('shop_home')), 'Administración')
