@@ -69,6 +69,24 @@ python manage.py runserver
 
 Para simular una compra aprobada en Checkout, usa la tarjeta de prueba `4242 4242 4242 4242`, una fecha futura y cualquier CVC. No uses datos de tarjeta reales mientras trabajes en modo de prueba.
 
+### Publicación directa en Instagram
+
+En **Administración > Gestionar publicaciones**, las cuentas con permiso para moderar publicaciones pueden usar las acciones de Instagram cuando la publicación tiene imagen:
+
+- **Preparar para Instagram** descarga la imagen, intenta copiar el texto y abre Instagram para que el administrador termine la publicación manualmente.
+- **Compartir con Instagram** abre un diálogo que solicita el ID numérico de la cuenta profesional y un token de acceso de Meta para esa publicación. La aplicación los envía en la solicitud y no los guarda en la base de datos ni en la sesión.
+
+La cuenta debe ser profesional, estar vinculada a Meta y el token debe tener el permiso de publicación de contenido de Instagram (`instagram_content_publish`). La versión de Graph API se configura en el servidor mediante `INSTAGRAM_VERSION_API_GRAPH`; no se solicita en cada publicación porque es un ajuste común de la integración.
+
+La imagen debe ser descargable por Meta desde una dirección HTTPS pública. Las imágenes locales guardadas en `MEDIA_ROOT` no se vuelven públicas por configurar una dirección: el servidor debe servirlas desde un dominio público o almacenarlas en un servicio accesible externamente. Configura en `.env` la raíz pública que corresponda:
+
+```dotenv
+INSTAGRAM_VERSION_API_GRAPH=<version-habilitada-en-meta>
+INSTAGRAM_URL_BASE_PUBLICA=https://tu-dominio-publico.example
+```
+
+La dirección debe usar HTTPS y Meta debe poder acceder a la ruta de cada imagen. Si el almacenamiento ya proporciona una URL HTTPS absoluta, se utiliza esa dirección. En producción, el formulario de credenciales solo se procesa sobre HTTPS; no publiques secretos en Git ni compartas el token.
+
 ### UX y diseño
 - Tema claro y oscuro gestionado con JavaScript en los templates
 - Menú de navegación consistente

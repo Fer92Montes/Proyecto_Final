@@ -117,10 +117,8 @@ STRIPE_SECRET_KEY = os.environ.get('STRIPE_SECRET_KEY', '')
 STRIPE_WEBHOOK_SECRET = os.environ.get('STRIPE_WEBHOOK_SECRET', '')
 STRIPE_CURRENCY = os.environ.get('STRIPE_CURRENCY', 'eur')
 
-# La publicación directa requiere una cuenta profesional y credenciales de Meta,
-# que se mantienen fuera del código y se leen desde el entorno del servidor.
-INSTAGRAM_ID_CUENTA = os.environ.get('INSTAGRAM_ID_CUENTA', '')
-INSTAGRAM_TOKEN_ACCESO = os.environ.get('INSTAGRAM_TOKEN_ACCESO', '')
+# La versión de Graph API y la URL pública de medios son ajustes del servidor.
+# El ID de cuenta y el token se solicitan al administrador en cada publicación.
 INSTAGRAM_VERSION_API_GRAPH = os.environ.get('INSTAGRAM_VERSION_API_GRAPH', '')
 INSTAGRAM_URL_BASE_PUBLICA = os.environ.get('INSTAGRAM_URL_BASE_PUBLICA', '')
 

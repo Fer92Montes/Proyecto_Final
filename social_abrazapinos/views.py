@@ -21,6 +21,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
+from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView
 from django.views.decorators.http import require_GET, require_POST
 
@@ -168,20 +169,18 @@ def _url_imagen_publica_instagram(request, publicacion):
     return url_imagen
 
 
-def _enviar_solicitud_graph_instagram(recurso, datos):
+def _enviar_solicitud_graph_instagram(recurso, datos, id_cuenta, token_acceso):
     """Envía un POST autenticado a Graph API sin exponer el token en la URL.
 
     Los nombres de los recursos, parámetros y campos de respuesta siguen el
     contrato oficial en inglés de Meta; los datos funcionales y errores se
-    gestionan en español dentro de la aplicación.
+    gestionan en español dentro de la aplicación. Las credenciales se reciben
+    para esta llamada y no se guardan en la configuración ni en la base de datos.
     """
     version_api = settings.INSTAGRAM_VERSION_API_GRAPH.strip()
-    id_cuenta = settings.INSTAGRAM_ID_CUENTA.strip()
-    token_acceso = settings.INSTAGRAM_TOKEN_ACCESO.strip()
-    if not version_api or not id_cuenta or not token_acceso:
+    if not version_api:
         raise ErrorPublicacionInstagram(
-            'Falta configurar INSTAGRAM_ID_CUENTA, INSTAGRAM_TOKEN_ACCESO e '
-            'INSTAGRAM_VERSION_API_GRAPH en el entorno del servidor.'
+            'Falta configurar INSTAGRAM_VERSION_API_GRAPH en el entorno del servidor.'
         )
 
     url = f'https://graph.facebook.com/{version_api}/{id_cuenta}/{recurso}'
@@ -204,6 +203,11 @@ def _enviar_solicitud_graph_instagram(recurso, datos):
             detalle = json.loads(contenido).get('error', {}).get('message', '')
         except (json.JSONDecodeError, AttributeError):
             detalle = ''
+        if not isinstance(detalle, str):
+            detalle = ''
+        else:
+            # Una respuesta externa no debe poder devolver el token en el aviso al administrador.
+            detalle = detalle.replace(token_acceso, '[oculto]')
         raise ErrorPublicacionInstagram(
             detalle or f'Meta rechazó la solicitud (HTTP {error.code}).'
         ) from error
@@ -238,19 +242,41 @@ def descargar_imagen_para_instagram(request, pk):
     return FileResponse(archivo, as_attachment=True, filename=nombre)
 
 
+@never_cache
 @login_required(login_url='login')
 @permission_required('social_abrazapinos.change_post', raise_exception=True)
 @require_POST
 def compartir_publicacion_instagram(request, pk):
-    """Publica una imagen en la cuenta profesional configurada mediante Graph API.
+    """Publica una imagen usando credenciales facilitadas solo para esta petición.
 
     La operación sigue el flujo requerido por Meta: crear primero un contenedor
     de medios con image_url y caption, y publicarlo después con su creation_id.
-    Esos nombres ingleses son campos obligatorios del servicio externo.
+    Esos nombres ingleses son campos obligatorios del servicio externo. El ID de
+    cuenta y token no se guardan en la base de datos ni en la sesión.
     """
     publicacion = get_object_or_404(Post, pk=pk)
     if not publicacion.image:
         messages.error(request, 'No se puede compartir: la publicación no tiene imagen.')
+        return redirect('gestion_publicaciones')
+
+    # En producción solo se acepta el token por HTTPS; DEBUG mantiene el flujo
+    # disponible para pruebas locales, donde el servidor se ejecuta en localhost.
+    if not settings.DEBUG and not request.is_secure():
+        messages.error(
+            request,
+            'La conexión debe usar HTTPS para enviar de forma segura las credenciales de Meta.',
+        )
+        return redirect('gestion_publicaciones')
+
+    # El identificador de cuenta de Meta es numérico; ambos valores viven solo
+    # durante esta petición y se pasan directamente al cliente HTTP de Graph API.
+    id_cuenta = request.POST.get('id_cuenta', '').strip()
+    token_acceso = request.POST.get('token_acceso', '').strip()
+    if not id_cuenta.isascii() or not id_cuenta.isdigit() or not token_acceso:
+        messages.error(
+            request,
+            'Introduce un ID de cuenta numérico y un token de acceso válido de Meta.',
+        )
         return redirect('gestion_publicaciones')
 
     try:
@@ -260,7 +286,7 @@ def compartir_publicacion_instagram(request, pk):
             # image_url y caption son los nombres definidos por la API oficial.
             'image_url': url_imagen,
             'caption': f'{publicacion.title}\n\n{publicacion.content}',
-        })
+        }, id_cuenta, token_acceso)
         id_contenedor = contenedor.get('id')
         if not id_contenedor:
             raise ErrorPublicacionInstagram(
@@ -269,7 +295,7 @@ def compartir_publicacion_instagram(request, pk):
         # media_publish confirma la publicación del contenedor creado en el paso anterior.
         resultado = _enviar_solicitud_graph_instagram('media_publish', {
             'creation_id': id_contenedor,
-        })
+        }, id_cuenta, token_acceso)
         if not resultado.get('id'):
             raise ErrorPublicacionInstagram(
                 'Meta no confirmó que la publicación se haya compartido.'

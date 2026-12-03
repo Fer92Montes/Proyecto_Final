@@ -24,6 +24,14 @@
         .ayuda-instagram { position: absolute; z-index: 2; top: 32px; left: 0; width: min(320px, 80vw); padding: 12px; background: white; border: 1px solid #dfeae3; border-radius: 9px; box-shadow: 0 8px 20px rgba(0,0,0,.14); font-size: .9rem; font-weight: normal; }
         .ayuda-instagram textarea { display: block; width: 100%; min-height: 90px; margin-top: 8px; }
         .estado-instagram { width: 100%; margin: 4px 0; }
+        /* Ventana modal responsive para pedir las credenciales solo al iniciar una publicación directa. */
+        .dialogo-instagram { width: min(480px, calc(100vw - 40px)); padding: 22px; border: 1px solid #dfeae3; border-radius: 14px; color: #17362b; }
+        .dialogo-instagram::backdrop { background: rgba(15, 35, 25, .6); }
+        .dialogo-instagram form { display: grid; gap: 12px; }
+        .dialogo-instagram label { font-weight: bold; }
+        .dialogo-instagram input { box-sizing: border-box; width: 100%; padding: 10px; border: 1px solid #9aada3; border-radius: 7px; font: inherit; }
+        .dialogo-instagram .acciones-dialogo { display: flex; justify-content: flex-end; gap: 10px; }
+        .dialogo-instagram .boton-secundario { background: #64786e; }
     </style>
 </head>
 <body>
@@ -81,21 +89,58 @@
                             </details>
                         </div>
                         <div class="accion-instagram">
-                            <form method="post" action="{% url 'compartir_publicacion_instagram' post.pk %}" onsubmit="return confirm('La imagen y el texto se publicarán en la cuenta profesional de Instagram conectada. ¿Continuar?');">
-                                {% csrf_token %}
-                                <button type="submit">Compartir con Instagram</button>
-                            </form>
+                            <button
+                                type="button"
+                                data-abrir-dialogo="dialogo-instagram-{{ post.pk }}"
+                            >Compartir con Instagram</button>
                             <details>
                                 <summary aria-label="Información para compartir directamente">i</summary>
                                 <div class="ayuda-instagram">
                                     <strong>Publicación directa</strong>
-                                    <p>Al confirmar, la aplicación enviará la imagen y el texto de esta publicación a Instagram. Requiere una cuenta profesional vinculada a Meta, permisos de publicación y las variables INSTAGRAM_ID_CUENTA, INSTAGRAM_TOKEN_ACCESO, INSTAGRAM_VERSION_API_GRAPH e INSTAGRAM_URL_BASE_PUBLICA configuradas en el servidor.</p>
+                                    <p>Al confirmar, la aplicación enviará la imagen y el texto de esta publicación a Instagram. En cada publicación tendrás que introducir el ID de cuenta y el token de Meta. La versión de Graph API y la dirección pública de las imágenes se configuran en el servidor.</p>
                                     <p>Meta debe poder descargar la imagen desde una dirección HTTPS pública.</p>
                                 </div>
                             </details>
                         </div>
                         <p class="estado-instagram muted" role="status" aria-live="polite"></p>
                     </div>
+                    <!-- El formulario envía credenciales solo por POST; no las conserva en la página ni en el servidor. -->
+                    <dialog
+                        class="dialogo-instagram"
+                        id="dialogo-instagram-{{ post.pk }}"
+                        aria-labelledby="titulo-dialogo-instagram-{{ post.pk }}"
+                    >
+                        <form method="post" action="{% url 'compartir_publicacion_instagram' post.pk %}" autocomplete="off">
+                            {% csrf_token %}
+                            <h2 id="titulo-dialogo-instagram-{{ post.pk }}">Compartir en Instagram</h2>
+                            <p>Introduce los datos de la cuenta profesional vinculada a Meta. Se usarán solo para esta publicación y no se guardarán.</p>
+                            <div>
+                                <label for="id-cuenta-instagram-{{ post.pk }}">ID numérico de la cuenta de Instagram</label>
+                                <input
+                                    id="id-cuenta-instagram-{{ post.pk }}"
+                                    name="id_cuenta"
+                                    type="text"
+                                    inputmode="numeric"
+                                    autocomplete="off"
+                                    required
+                                >
+                            </div>
+                            <div>
+                                <label for="token-instagram-{{ post.pk }}">Token de acceso de Meta</label>
+                                <input
+                                    id="token-instagram-{{ post.pk }}"
+                                    name="token_acceso"
+                                    type="password"
+                                    autocomplete="off"
+                                    required
+                                >
+                            </div>
+                            <div class="acciones-dialogo">
+                                <button type="button" class="boton-secundario" data-cerrar-dialogo>Cancelar</button>
+                                <button type="submit">Publicar ahora</button>
+                            </div>
+                        </form>
+                    </dialog>
                 {% endif %}
                 <div class="actions">
                     {% if not post.is_hidden %}<a href="{% url 'detalle_publicacion' post.pk %}">Ver publicación</a>{% endif %}
@@ -126,6 +171,20 @@
         {% endfor %}
     </main>
     <script>
+        // showModal mantiene el foco dentro del diálogo y enfoca el primer campo para facilitar su uso.
+        document.querySelectorAll('[data-abrir-dialogo]').forEach((boton) => {
+            boton.addEventListener('click', () => {
+                const dialogo = document.getElementById(boton.dataset.abrirDialogo);
+                dialogo.showModal();
+                dialogo.querySelector('[name="id_cuenta"]').focus();
+            });
+        });
+        document.querySelectorAll('.dialogo-instagram').forEach((dialogo) => {
+            dialogo.querySelector('[data-cerrar-dialogo]').addEventListener('click', () => {
+                dialogo.close();
+            });
+        });
+
         // Descarga la imagen autorizada, copia el texto y abre Instagram tras la acción del administrador.
         document.querySelectorAll('.preparar-instagram').forEach((button) => {
             button.addEventListener('click', async () => {

@@ -247,8 +247,6 @@ class PruebasAppSocial(TestCase):
             respuesta_autorizada.close()
 
     @override_settings(
-        INSTAGRAM_ID_CUENTA='cuenta-prueba',
-        INSTAGRAM_TOKEN_ACCESO='token-prueba-no-real',
         INSTAGRAM_VERSION_API_GRAPH='vXX.0',
         INSTAGRAM_URL_BASE_PUBLICA='https://abrazapinos.example',
     )
@@ -274,6 +272,11 @@ class PruebasAppSocial(TestCase):
 
         respuesta = self.client.post(
             reverse('compartir_publicacion_instagram', args=[publicacion.pk]),
+            {
+                'id_cuenta': '123456789',
+                'token_acceso': 'token-prueba-no-real',
+            },
+            secure=True,
             follow=True,
         )
 
@@ -287,17 +290,19 @@ class PruebasAppSocial(TestCase):
         solicitud_contenedor = urlopen.call_args_list[0].args[0]
         solicitud_publicacion = urlopen.call_args_list[1].args[0]
         self.assertNotIn('token-prueba-no-real', solicitud_contenedor.full_url)
+        self.assertIn(b'access_token=token-prueba-no-real', solicitud_contenedor.data)
+        self.assertIn(b'access_token=token-prueba-no-real', solicitud_publicacion.data)
         self.assertIn(b'image_url=https%3A%2F%2Fabrazapinos.example%2Fmedia%2Fpublicaciones%2Fruta.jpg', solicitud_contenedor.data)
         self.assertIn(b'Ruta+en+Instagram', solicitud_contenedor.data)
         self.assertIn(b'creation_id=contenedor-prueba', solicitud_publicacion.data)
         self.assertContains(respuesta, 'se ha compartido en Instagram')
 
     @patch('social_abrazapinos.views.urlopen')
-    def test_compartir_instagram_informa_configuracion_ausente_sin_llamar_a_meta(self, urlopen):
-        """Sin credenciales el endpoint explica qué configurar y no inicia una llamada."""
+    def test_compartir_instagram_rechaza_credenciales_ausentes_sin_llamar_a_meta(self, urlopen):
+        """Sin ID o token el endpoint informa al administrador y no llama a Meta."""
         publicacion = Post.objects.create(
             author=self.user,
-            title='Foto sin configuración',
+            title='Foto sin credenciales',
             content='Texto.',
             image='publicaciones/foto.jpg',
         )
@@ -309,17 +314,80 @@ class PruebasAppSocial(TestCase):
         self.client.force_login(administrador)
 
         with override_settings(
-            INSTAGRAM_ID_CUENTA='',
-            INSTAGRAM_TOKEN_ACCESO='',
+            INSTAGRAM_VERSION_API_GRAPH='vXX.0',
+            INSTAGRAM_URL_BASE_PUBLICA='https://abrazapinos.example',
+        ):
+            respuesta = self.client.post(
+                reverse('compartir_publicacion_instagram', args=[publicacion.pk]),
+                secure=True,
+                follow=True,
+            )
+
+        self.assertContains(respuesta, 'Introduce un ID de cuenta numérico y un token de acceso')
+        self.assertNotContains(respuesta, 'token-prueba-no-real')
+        urlopen.assert_not_called()
+
+    @patch('social_abrazapinos.views.urlopen')
+    def test_compartir_instagram_informa_si_falta_version_configurada(self, urlopen):
+        """La versión de Graph API se mantiene en servidor y se valida antes de llamar a Meta."""
+        publicacion = Post.objects.create(
+            author=self.user,
+            title='Foto sin versión',
+            content='Texto.',
+            image='publicaciones/foto.jpg',
+        )
+        administrador = User.objects.create_superuser(
+            username='admin_sin_version',
+            email='sin-version@example.com',
+            password='ClaveSegura123!',
+        )
+        self.client.force_login(administrador)
+
+        with override_settings(
             INSTAGRAM_VERSION_API_GRAPH='',
             INSTAGRAM_URL_BASE_PUBLICA='https://abrazapinos.example',
         ):
             respuesta = self.client.post(
                 reverse('compartir_publicacion_instagram', args=[publicacion.pk]),
+                {
+                    'id_cuenta': '123456789',
+                    'token_acceso': 'token-prueba-no-real',
+                },
+                secure=True,
                 follow=True,
             )
 
-        self.assertContains(respuesta, 'INSTAGRAM_ID_CUENTA')
+        self.assertContains(respuesta, 'INSTAGRAM_VERSION_API_GRAPH')
+        urlopen.assert_not_called()
+
+    @override_settings(DEBUG=False)
+    @patch('social_abrazapinos.views.urlopen')
+    def test_compartir_instagram_exige_https_en_produccion(self, urlopen):
+        """En producción no se procesan credenciales enviadas por una conexión HTTP."""
+        publicacion = Post.objects.create(
+            author=self.user,
+            title='Foto sin conexión segura',
+            content='Texto.',
+            image='publicaciones/foto.jpg',
+        )
+        administrador = User.objects.create_superuser(
+            username='admin_http_instagram',
+            email='http-instagram@example.com',
+            password='ClaveSegura123!',
+        )
+        self.client.force_login(administrador)
+
+        respuesta = self.client.post(
+            reverse('compartir_publicacion_instagram', args=[publicacion.pk]),
+            {
+                'id_cuenta': '123456789',
+                'token_acceso': 'token-prueba-no-real',
+            },
+            follow=True,
+        )
+
+        self.assertContains(respuesta, 'La conexión debe usar HTTPS')
+        self.assertNotContains(respuesta, 'token-prueba-no-real')
         urlopen.assert_not_called()
 
     def test_administrador_puede_ocultar_y_restaurar_publicaciones(self):
@@ -381,6 +449,32 @@ class PruebasAppSocial(TestCase):
         self.assertContains(respuesta_inicio, reverse('administracion'))
         respuesta_panel = self.client.get(reverse('administracion'))
         self.assertContains(respuesta_panel, 'Gestionar publicaciones')
+
+    def test_dialogo_instagram_solicita_credenciales_solo_a_moderadores(self):
+        """El panel muestra el formulario temporal de credenciales solo a moderadores."""
+        Post.objects.create(
+            author=self.user,
+            title='Publicación con imagen',
+            content='Contenido para Instagram',
+            image='publicaciones/imagen.jpg',
+        )
+        self.client.force_login(self.user)
+        respuesta_sin_permiso = self.client.get(reverse('gestion_publicaciones'))
+        self.assertEqual(respuesta_sin_permiso.status_code, 403)
+
+        administrador = User.objects.create_superuser(
+            username='admin_dialogo_instagram',
+            email='dialogo-instagram@example.com',
+            password='ClaveSegura123!',
+        )
+        self.client.force_login(administrador)
+        respuesta = self.client.get(reverse('gestion_publicaciones'))
+
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, 'name="id_cuenta"')
+        self.assertContains(respuesta, 'name="token_acceso"')
+        self.assertContains(respuesta, 'type="password"')
+        self.assertContains(respuesta, 'no se guardarán')
 
     def test_feed_social_pagina_seis_publicaciones_y_conserva_busqueda(self):
         """Comprueba seis publicaciones por página y retención de q entre páginas."""
